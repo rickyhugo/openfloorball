@@ -102,6 +102,8 @@ export async function getCompetition(externalId: string) {
       venue: game.venue,
       homeName: homeClub.name,
       awayName: awayClub.name,
+      homeTeamExternalId: homeTeam.externalId,
+      awayTeamExternalId: awayTeam.externalId,
     })
     .from(game)
     .innerJoin(homeTeam, eq(homeTeam.id, game.homeTeamSeasonId))
@@ -283,6 +285,8 @@ export async function getTeam(
       venue: game.venue,
       homeName: homeClub.name,
       awayName: awayClub.name,
+      homeTeamExternalId: homeTeam.externalId,
+      awayTeamExternalId: awayTeam.externalId,
       homeTeamSeasonId: game.homeTeamSeasonId,
     })
     .from(game)

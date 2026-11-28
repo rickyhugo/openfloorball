@@ -220,23 +220,37 @@ const leaderboards = [
         <ul class="grid sm:grid-cols-2 sm:gap-x-8">
           {data.latestGames.map((game) => (
             <li class="border-b">
-              <a
-                href={`/live/${liveSource(game.source)}/${game.externalId}`}
-                class="grid grid-cols-[1fr_auto_1fr] items-baseline gap-3 px-1 py-3 text-sm hover:bg-muted/50"
-              >
-                <span class="truncate text-right">{game.home}</span>
-                <Badge
-                  variant="secondary"
-                  className="font-semibold tabular-nums"
+              <div class="grid grid-cols-[1fr_auto_1fr] items-baseline gap-3 px-1 py-3 text-sm">
+                <a
+                  href={`/lag/${game.competitionExternalId}/${game.homeTeamExternalId}`}
+                  class="truncate text-right hover:underline"
                 >
-                  {game.homeScore ?? "-"}-{game.awayScore ?? "-"}
-                </Badge>
-                <span class="truncate">{game.away}</span>
+                  {game.home}
+                </a>
+                <a href={`/live/${liveSource(game.source)}/${game.externalId}`}>
+                  <Badge
+                    variant="secondary"
+                    className="font-semibold tabular-nums"
+                  >
+                    {game.homeScore ?? "-"}-{game.awayScore ?? "-"}
+                  </Badge>
+                </a>
+                <a
+                  href={`/lag/${game.competitionExternalId}/${game.awayTeamExternalId}`}
+                  class="truncate hover:underline"
+                >
+                  {game.away}
+                </a>
                 <span class="col-span-3 text-center text-xs text-muted-foreground">
-                  {game.countryName} · {game.competition} ·{" "}
-                  {formatDate(game.startsAt)}
+                  <a
+                    href={`/serie/${game.competitionExternalId}`}
+                    class="underline decoration-border underline-offset-4 hover:text-foreground"
+                  >
+                    {game.competition}
+                  </a>{" "}
+                  · {formatDate(game.startsAt)}
                 </span>
-              </a>
+              </div>
             </li>
           ))}
         </ul>

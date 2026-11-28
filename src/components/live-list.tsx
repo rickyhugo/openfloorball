@@ -5,6 +5,7 @@ import {
   type LiveMatchSummary,
 } from "@/lib/live-types"
 import { Badge } from "@/components/ui/badge"
+import { cn } from "@/lib/utils"
 
 function startTime(match: LiveMatchSummary) {
   return match.timeLabel || match.startsAt.slice(11, 16)
@@ -15,48 +16,63 @@ function score(match: LiveMatchSummary) {
   return `${match.homeScore}–${match.awayScore}`
 }
 
+function TeamLink({
+  team,
+  className,
+}: {
+  team: LiveMatchSummary["home"]
+  className?: string
+}) {
+  const classes = cn("min-w-0 truncate", className)
+  return team.href ? (
+    <a href={team.href} className={`${classes} hover:underline`}>
+      {team.name}
+    </a>
+  ) : (
+    <span className={classes}>{team.name}</span>
+  )
+}
+
 function Row({ match }: { match: LiveMatchSummary }) {
   const live = match.status === "live"
+  const matchHref = `/live/${match.source}/${match.id}`
   return (
-    <a
-      href={`/live/${match.source}/${match.id}`}
-      className="flex items-center justify-between gap-4 border-b border-border/60 py-3 transition-colors last:border-0 hover:bg-muted/40"
-    >
-      <div className="min-w-0">
-        <p className="truncate text-xs text-muted-foreground">
+    <div className="border-b border-border/60 py-3 transition-colors last:border-0 hover:bg-muted/40">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <a href={matchHref} className="min-w-0 truncate">
           <span className="font-medium text-foreground/70">
             {LIVE_SOURCE_COUNTRY[match.source]}
           </span>
           {" · "}
           {match.competition}
           {match.round ? ` · ${match.round}` : ""}
-        </p>
-        <p className="mt-1 truncate text-sm font-medium">
-          {match.home.name}{" "}
-          <span className="font-semibold tabular-nums">{score(match)}</span>{" "}
-          {match.away.name}
-        </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-2 text-xs">
+        </a>
         {live ? (
-          <Badge className="gap-1.5">
+          <Badge className="shrink-0 gap-1.5">
             <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
             Live
           </Badge>
         ) : match.status === "finished" ? (
-          <Badge variant="outline" className="text-muted-foreground">
+          <Badge variant="outline" className="shrink-0 text-muted-foreground">
             Slut
           </Badge>
         ) : (
           <Badge
             variant="outline"
-            className="text-muted-foreground tabular-nums"
+            className="shrink-0 text-muted-foreground tabular-nums"
           >
             {startTime(match)}
           </Badge>
         )}
       </div>
-    </a>
+      <div className="mt-1 grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm font-medium">
+        <TeamLink team={match.home} className="text-right" />
+        <a href={matchHref} className="font-semibold tabular-nums">
+          {score(match)}
+        </a>
+        <TeamLink team={match.away} />
+      </div>
+    </div>
   )
 }
 

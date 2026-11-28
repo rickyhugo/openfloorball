@@ -26,10 +26,22 @@ const dateFormat = new Intl.DateTimeFormat("sv-SE", {
   month: "short",
   timeZone: "Europe/Stockholm",
 })
+const timeFormat = new Intl.DateTimeFormat("sv-SE", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Stockholm",
+})
 
-function formatDate(value: Date | null) {
-  return value ? dateFormat.format(value) : "Tid ej satt"
+function formatDate(value: Date | null, withTime = false) {
+  const format = withTime ? timeFormat : dateFormat
+  return value ? format.format(value) : "Tid ej satt"
 }
+
+const teamHref = (externalId: string) =>
+  `/lag/${data.competitionExternalId}/${externalId}`
 
 function suffix(decidedBy: string | null) {
   if (decidedBy === "overtime") return " e.förl."
@@ -251,25 +263,33 @@ const liveSource =
         <ul class="mt-4 divide-y border-y">
           {finished.map((game) => (
             <li class="grid grid-cols-[1fr_auto_1fr] items-baseline gap-3 py-2.5 text-sm">
-              <span class="truncate text-right">{game.homeName}</span>
-              <span class="whitespace-nowrap">
+              <a
+                href={teamHref(game.homeTeamExternalId)}
+                class="truncate text-right hover:underline"
+              >
+                {game.homeName}
+              </a>
+              <a href={`/live/${liveSource}/${game.externalId}`}>
                 <Badge
                   variant="secondary"
                   className="font-semibold tabular-nums"
                 >
                   {game.homeScore ?? "-"}-{game.awayScore ?? "-"}
                 </Badge>
-                <span class="text-xs font-normal text-muted-foreground">
-                  {suffix(game.decidedBy)}
-                </span>
-              </span>
-              <span class="truncate">{game.awayName}</span>
+              </a>
+              <a
+                href={teamHref(game.awayTeamExternalId)}
+                class="truncate hover:underline"
+              >
+                {game.awayName}
+              </a>
               <a
                 href={`/live/${liveSource}/${game.externalId}`}
                 class="col-span-3 text-center text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
               >
                 {formatDate(game.startsAt)}
                 {game.round ? ` · ${game.round}` : ""}
+                {game.venue ? ` · ${game.venue}` : ""}
               </a>
             </li>
           ))}
@@ -287,11 +307,29 @@ const liveSource =
         <ul class="mt-4 divide-y border-y">
           {upcoming.map((game) => (
             <li class="grid grid-cols-[1fr_auto_1fr] items-baseline gap-3 py-2.5 text-sm">
-              <span class="truncate text-right">{game.homeName}</span>
-              <span class="whitespace-nowrap text-xs text-muted-foreground">
-                {formatDate(game.startsAt)}
+              <a
+                href={teamHref(game.homeTeamExternalId)}
+                class="truncate text-right hover:underline"
+              >
+                {game.homeName}
+              </a>
+              <span
+                class="whitespace-nowrap text-xs text-muted-foreground"
+                title={game.venue ?? undefined}
+              >
+                {formatDate(game.startsAt, true)}
               </span>
-              <span class="truncate">{game.awayName}</span>
+              <a
+                href={teamHref(game.awayTeamExternalId)}
+                class="truncate hover:underline"
+              >
+                {game.awayName}
+              </a>
+              {game.venue ? (
+                <span class="col-span-3 text-center text-xs text-muted-foreground">
+                  {game.venue}
+                </span>
+              ) : null}
             </li>
           ))}
         </ul>

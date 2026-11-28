@@ -10,6 +10,8 @@ export type LandingGame = {
   decidedBy: string | null
   home: string
   away: string
+  homeTeamExternalId: string
+  awayTeamExternalId: string
   competition: string
   competitionExternalId: string
   countryName: string
@@ -75,6 +77,8 @@ export async function getLanding() {
       select g.external_id as "externalId", g.starts_at as "startsAt",
              g.home_score as "homeScore", g.away_score as "awayScore",
              g.decided_by as "decidedBy", hc.name as home, ac.name as away,
+             ht.external_id as "homeTeamExternalId",
+             at.external_id as "awayTeamExternalId",
              c.name as competition, c.external_id as "competitionExternalId",
              co.name as "countryName", c.source,
              row_number() over (

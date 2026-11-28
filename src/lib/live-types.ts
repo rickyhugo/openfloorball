@@ -16,6 +16,7 @@ export type LiveTeam = {
   name: string
   shortName: string
   logoUrl: string | null
+  href?: string | null
 }
 
 export type LiveEventKind =

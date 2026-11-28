@@ -20,6 +20,22 @@ const HEADERS = {
 const LEAGUES = [9380, 9534]
 const FBC = "https://stats.floorballconnect.com"
 
+const LEAGUE_COMPETITION: Record<number, string> = {
+  9380: "swiss-lupl-men",
+  9534: "swiss-lupl-women",
+}
+
+function teamHref(leagueId: number, clubName: string) {
+  const competition = LEAGUE_COMPETITION[leagueId]
+  if (!competition) return null
+  const slug = clubName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")
+  return `/lag/${competition}/ch-${slug}`
+}
+
 function normalize(value: string) {
   return value
     .normalize("NFD")
@@ -421,11 +437,13 @@ function toSummary(game: SwissGame): LiveMatchSummary {
       name: game.HomeTeamClubName,
       shortName: game.HomeTeamClubName,
       logoUrl: game.HomeTeamClubLogoURL,
+      href: teamHref(game.LeagueID, game.HomeTeamClubName),
     },
     away: {
       name: game.AwayTeamClubName,
       shortName: game.AwayTeamClubName,
       logoUrl: game.AwayTeamClubLogoURL,
+      href: teamHref(game.LeagueID, game.AwayTeamClubName),
     },
     homeScore:
       status === "upcoming" || game.HideResult

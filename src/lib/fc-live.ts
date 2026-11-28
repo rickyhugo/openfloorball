@@ -29,6 +29,20 @@ function fcCategoryUrl(source: "cz" | "sk" | "lv" | "de") {
   return `${FBC}/category/${source === "de" ? "" : `${source}-`}${SEASON}-regular-season.html`
 }
 
+function fcCategoryId(source: "cz" | "sk" | "lv" | "de") {
+  return `${source === "de" ? "" : `${source}-`}${SEASON}-regular-season`
+}
+
+// Crest logo files are per-team stable hashes, e.g.
+// /theme/team-logos/lv-8bc19aa9c915d515.png. The ingest derives the team
+// external ids from the same files.
+function crestTeamId(crestSrc: string | undefined) {
+  const file = crestSrc?.split("/").pop() ?? ""
+  return /^[a-z]{2,3}-[0-9a-f]+\.png$/.test(file)
+    ? file.replace(".png", "")
+    : null
+}
+
 const MONTHS_FBC: Record<string, number> = {
   Jan: 0,
   Feb: 1,
@@ -106,6 +120,8 @@ type FbcGame = {
   finished: boolean
   home: string
   away: string
+  homeId: string | null
+  awayId: string | null
   homeScore: number | null
   awayScore: number | null
   venue: string | null
@@ -145,6 +161,8 @@ async function fetchFcGames(source: "cz" | "sk" | "lv" | "de") {
     // The table-place span (#N) lives inside .fs-team for upcoming games.
     const nameOf = (team: ReturnType<typeof $>) =>
       team.find("span:not(.fs-match__place)").last().text().trim()
+    const crestOf = (team: ReturnType<typeof $>) =>
+      crestTeamId(team.find("img.fs-crest__logo").attr("src"))
     const statusText = anchor.find(".fs-status").first().text().trim()
     const finished = /Final/.test(statusText)
     const scores = anchor
@@ -165,6 +183,8 @@ async function fetchFcGames(source: "cz" | "sk" | "lv" | "de") {
       finished,
       home: nameOf($(teams[0])),
       away: nameOf($(teams[1])),
+      homeId: crestOf($(teams[0])),
+      awayId: crestOf($(teams[1])),
       homeScore: finished && scores[0] ? Number(scores[0]) : null,
       awayScore: finished && scores[1] ? Number(scores[1]) : null,
       venue: anchor.find(".fs-match__venue").first().text().trim() || null,
@@ -194,8 +214,18 @@ function toSummary(game: FbcGame, source: "cz" | "sk" | "lv" | "de") {
     competition: COMPETITIONS[source],
     competitionHref: fcCategoryUrl(source),
     round: null,
-    home: { name: game.home, shortName: game.home, logoUrl: null },
-    away: { name: game.away, shortName: game.away, logoUrl: null },
+    home: {
+      name: game.home,
+      shortName: game.home,
+      logoUrl: null,
+      href: game.homeId ? `/lag/${fcCategoryId(source)}/${game.homeId}` : null,
+    },
+    away: {
+      name: game.away,
+      shortName: game.away,
+      logoUrl: null,
+      href: game.awayId ? `/lag/${fcCategoryId(source)}/${game.awayId}` : null,
+    },
     homeScore: game.finished ? game.homeScore : null,
     awayScore: game.finished ? game.awayScore : null,
     startsAt: zonedToIso(game.dateKey, game.time),

@@ -26,6 +26,8 @@ type FinlandCard = {
   gender: Gender
   home: string
   away: string
+  homeTeamId: string | null
+  awayTeamId: string | null
   homeScore: number | null
   awayScore: number | null
   startsAt: string
@@ -149,6 +151,8 @@ function parseCard(
     gender,
     home: names[0],
     away: names[1],
+    homeTeamId: card.attr("data-match-home-team") || null,
+    awayTeamId: card.attr("data-match-away-team") || null,
     homeScore,
     awayScore,
     startsAt: startsAt?.toISOString() ?? "",
@@ -192,8 +196,22 @@ function toSummary(card: FinlandCard): LiveMatchSummary {
     competition: card.competition,
     competitionHref: card.competitionHref,
     round: null,
-    home: { name: card.home, shortName: card.home, logoUrl: null },
-    away: { name: card.away, shortName: card.away, logoUrl: null },
+    home: {
+      name: card.home,
+      shortName: card.home,
+      logoUrl: null,
+      href: card.homeTeamId
+        ? `/lag/fliiga-${card.gender}/${card.homeTeamId}`
+        : null,
+    },
+    away: {
+      name: card.away,
+      shortName: card.away,
+      logoUrl: null,
+      href: card.awayTeamId
+        ? `/lag/fliiga-${card.gender}/${card.awayTeamId}`
+        : null,
+    },
     homeScore: card.status === "upcoming" ? null : card.homeScore,
     awayScore: card.status === "upcoming" ? null : card.awayScore,
     startsAt: card.startsAt,

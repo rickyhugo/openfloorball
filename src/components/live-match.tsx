@@ -100,9 +100,18 @@ export function LiveMatch({
         </div>
         <div className="mt-4 flex flex-col gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:gap-6">
           <div className="flex min-w-0 items-center justify-center gap-2 sm:justify-end sm:gap-3 sm:text-right">
-            <p className="min-w-0 truncate font-heading text-base font-semibold sm:text-lg">
-              {match.home.name}
-            </p>
+            {match.home.href ? (
+              <a
+                href={match.home.href}
+                className="min-w-0 truncate font-heading text-base font-semibold hover:underline sm:text-lg"
+              >
+                {match.home.name}
+              </a>
+            ) : (
+              <p className="min-w-0 truncate font-heading text-base font-semibold sm:text-lg">
+                {match.home.name}
+              </p>
+            )}
             <TeamLogo team={match.home} />
           </div>
           <p className="text-center text-3xl font-semibold whitespace-nowrap tabular-nums sm:text-4xl">
@@ -111,9 +120,18 @@ export function LiveMatch({
           </p>
           <div className="flex min-w-0 items-center justify-center gap-2 sm:gap-3">
             <TeamLogo team={match.away} />
-            <p className="min-w-0 truncate font-heading text-base font-semibold sm:text-lg">
-              {match.away.name}
-            </p>
+            {match.away.href ? (
+              <a
+                href={match.away.href}
+                className="min-w-0 truncate font-heading text-base font-semibold hover:underline sm:text-lg"
+              >
+                {match.away.name}
+              </a>
+            ) : (
+              <p className="min-w-0 truncate font-heading text-base font-semibold sm:text-lg">
+                {match.away.name}
+              </p>
+            )}
           </div>
         </div>
       </div>

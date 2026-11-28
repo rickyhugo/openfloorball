@@ -44,9 +44,11 @@ type IbisMatch = {
   Postponed: boolean
   Abandoned: boolean
   HomeTeam: string
+  HomeTeamID: number
   HomeTeamShortName: string
   HomeTeamLogotypeUrl: string | null
   AwayTeam: string
+  AwayTeamID: number
   AwayTeamShortName: string
   AwayTeamLogotypeUrl: string | null
   GoalsHomeTeam: number | null
@@ -293,11 +295,13 @@ function toSummary(match: IbisMatch): LiveMatchSummary {
       name: match.HomeTeam,
       shortName: match.HomeTeamShortName,
       logoUrl: match.HomeTeamLogotypeUrl,
+      href: `/lag/${match.CompetitionID}/${match.HomeTeamID}`,
     },
     away: {
       name: match.AwayTeam,
       shortName: match.AwayTeamShortName,
       logoUrl: match.AwayTeamLogotypeUrl,
+      href: `/lag/${match.CompetitionID}/${match.AwayTeamID}`,
     },
     homeScore: status === "upcoming" ? null : match.GoalsHomeTeam,
     awayScore: status === "upcoming" ? null : match.GoalsAwayTeam,
