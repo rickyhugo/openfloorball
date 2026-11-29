@@ -223,27 +223,29 @@ export function AppShell({
             </div>
           </SidebarFooter>
         </Sidebar>
-        <SidebarInset>
-          <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur">
-            <SidebarTrigger
-              title="Visa eller dölj meny"
-              aria-label="Visa eller dölj meny"
-            />
-            <div className="ml-auto flex min-w-0 items-center gap-2">
-              <div className="w-full max-w-sm min-w-0">
-                <SearchBox />
+        <SidebarInset className="bg-sidebar">
+          <div className="m-2 flex min-h-svh flex-col border bg-background md:m-3">
+            <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur">
+              <SidebarTrigger
+                title="Visa eller dölj meny"
+                aria-label="Visa eller dölj meny"
+              />
+              <div className="ml-auto flex min-w-0 items-center gap-2">
+                <div className="w-full max-w-sm min-w-0">
+                  <SearchBox />
+                </div>
+                <a
+                  href="/"
+                  aria-label="Till startsidan"
+                  title="Till startsidan"
+                  className="inline-flex size-9 shrink-0 items-center justify-center text-foreground transition-colors hover:bg-muted"
+                >
+                  <Logo className="size-6" />
+                </a>
               </div>
-              <a
-                href="/"
-                aria-label="Till startsidan"
-                title="Till startsidan"
-                className="inline-flex size-9 shrink-0 items-center justify-center text-foreground transition-colors hover:bg-muted"
-              >
-                <Logo className="size-6" />
-              </a>
-            </div>
-          </header>
-          {children}
+            </header>
+            {children}
+          </div>
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>
