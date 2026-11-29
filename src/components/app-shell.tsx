@@ -10,6 +10,7 @@ import {
   Sun,
 } from "@phosphor-icons/react"
 import { Collapsible } from "radix-ui"
+import { cn } from "@/lib/utils"
 import { SearchBox } from "@/components/search-box"
 import {
   Sidebar,
@@ -62,8 +63,7 @@ function ThemeToggle() {
     return () => media.removeEventListener("change", onChange)
   }, [])
 
-  function cycle() {
-    const next = THEME_ORDER[(THEME_ORDER.indexOf(mode) + 1) % 3]
+  function pick(next: ThemeMode) {
     setMode(next)
     localStorage.setItem("theme", next)
     applyTheme(next)
@@ -75,18 +75,38 @@ function ThemeToggle() {
     system: "Följ systemet",
   }
   const icons = { light: Sun, dark: Moon, system: Monitor }
-  const Icon = icons[mode]
 
   return (
-    <button
-      type="button"
-      onClick={cycle}
-      title={labels[mode]}
-      aria-label={labels[mode]}
-      className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+    <div
+      role="radiogroup"
+      aria-label="Tema"
+      className="inline-flex h-8 items-center border"
     >
-      <Icon size={16} />
-    </button>
+      {THEME_ORDER.map((item, index) => {
+        const Icon = icons[item]
+        const active = mode === item
+        return (
+          <button
+            key={item}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            title={labels[item]}
+            aria-label={labels[item]}
+            onClick={() => pick(item)}
+            className={cn(
+              "inline-flex size-8 items-center justify-center transition-colors",
+              index > 0 && "border-l",
+              active
+                ? "bg-foreground text-background"
+                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            )}
+          >
+            <Icon size={14} />
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
