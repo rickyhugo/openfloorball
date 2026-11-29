@@ -161,7 +161,10 @@ export function AppShell({
   return (
     <TooltipProvider>
       <SidebarProvider>
-        <Sidebar collapsible="offcanvas">
+        <Sidebar
+          collapsible="offcanvas"
+          className="group-data-[side=left]:border-r-0"
+        >
           <SidebarHeader>
             <a
               href="/"
