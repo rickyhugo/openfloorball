@@ -233,6 +233,14 @@ export function AppShell({
               <div className="w-full max-w-sm min-w-0">
                 <SearchBox />
               </div>
+              <a
+                href="/"
+                aria-label="Till startsidan"
+                title="Till startsidan"
+                className="inline-flex size-9 shrink-0 items-center justify-center text-foreground transition-colors hover:bg-muted"
+              >
+                <Logo className="size-6" />
+              </a>
             </div>
           </header>
           {children}
