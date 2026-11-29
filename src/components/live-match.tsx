@@ -76,8 +76,8 @@ export function LiveMatch({
 
   return (
     <div>
-      <div className="border p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs">
+      <div className="relative mt-3 border p-4 pt-6 sm:p-6">
+        <div className="absolute -top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 bg-background px-2 text-xs whitespace-nowrap">
           {live ? (
             <Badge className="gap-1.5">
               <span className="size-2 animate-pulse rounded-full bg-emerald-500" />
@@ -98,8 +98,8 @@ export function LiveMatch({
             </span>
           ) : null}
         </div>
-        <div className="mt-4 flex flex-col gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:gap-6">
-          <div className="flex min-w-0 items-center justify-center gap-2 sm:justify-end sm:gap-3 sm:text-right">
+        <div className="grid grid-cols-[1fr_minmax(5rem,auto)_1fr] items-center gap-2 sm:gap-4">
+          <div className="flex min-w-0 items-center justify-end gap-2 sm:gap-3">
             {match.home.href ? (
               <a
                 href={match.home.href}
@@ -118,7 +118,7 @@ export function LiveMatch({
             {match.status === "upcoming" ? "–" : (match.homeScore ?? 0)}–
             {match.status === "upcoming" ? "–" : (match.awayScore ?? 0)}
           </p>
-          <div className="flex min-w-0 items-center justify-center gap-2 sm:gap-3">
+          <div className="flex min-w-0 items-center justify-start gap-2 sm:gap-3">
             <TeamLogo team={match.away} />
             {match.away.href ? (
               <a
