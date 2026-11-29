@@ -55,7 +55,6 @@ const nav: NavGroup[] = [
       { label: "Start", href: "/" },
       { label: "Live", href: "/live" },
       { label: "Alla serier", href: "/serier" },
-      { label: "Om sidan", href: "/om" },
     ],
   },
   { label: "Länder", countries: countryNav },
@@ -71,9 +70,12 @@ const nav: NavGroup[] = [
       ;(() => {
         try {
           const stored = localStorage.getItem("theme")
-          const dark = stored
-            ? stored === "dark"
-            : window.matchMedia("(prefers-color-scheme: dark)").matches
+          const mode =
+            stored === "light" || stored === "dark" ? stored : "system"
+          const dark =
+            mode === "dark" ||
+            (mode === "system" &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches)
           document.documentElement.classList.toggle("dark", dark)
           document.documentElement.style.colorScheme = dark ? "dark" : "light"
         } catch {}

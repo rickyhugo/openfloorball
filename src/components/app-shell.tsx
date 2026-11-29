@@ -4,7 +4,7 @@ import {
   CaretRight,
   GithubLogo,
   House,
-  Info,
+  Monitor,
   Moon,
   Rows,
   Sun,
@@ -30,33 +30,62 @@ import {
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
+type ThemeMode = "light" | "dark" | "system"
+
+const THEME_ORDER: ThemeMode[] = ["light", "dark", "system"]
+
+function applyTheme(mode: ThemeMode) {
+  const dark =
+    mode === "dark" ||
+    (mode === "system" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches)
+  document.documentElement.classList.toggle("dark", dark)
+  document.documentElement.style.colorScheme = dark ? "dark" : "light"
+  return dark
+}
+
 function ThemeToggle() {
-  const [dark, setDark] = React.useState(false)
+  const [mode, setMode] = React.useState<ThemeMode>("system")
 
   React.useEffect(() => {
-    // The inline head script applies the stored or system theme before paint.
+    // The inline head script applies the stored theme before paint.
+    const stored = localStorage.getItem("theme")
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDark(document.documentElement.classList.contains("dark"))
+    setMode(stored === "light" || stored === "dark" ? stored : "system")
+    const media = window.matchMedia("(prefers-color-scheme: dark)")
+    const onChange = () => {
+      if ((localStorage.getItem("theme") ?? "system") === "system") {
+        applyTheme("system")
+      }
+    }
+    media.addEventListener("change", onChange)
+    return () => media.removeEventListener("change", onChange)
   }, [])
 
-  function toggle() {
-    const next = !dark
-    setDark(next)
-    document.documentElement.classList.toggle("dark", next)
-    document.documentElement.style.colorScheme = next ? "dark" : "light"
-    localStorage.setItem("theme", next ? "dark" : "light")
+  function cycle() {
+    const next = THEME_ORDER[(THEME_ORDER.indexOf(mode) + 1) % 3]
+    setMode(next)
+    localStorage.setItem("theme", next)
+    applyTheme(next)
   }
+
+  const labels: Record<ThemeMode, string> = {
+    light: "Ljust läge",
+    dark: "Mörkt läge",
+    system: "Följ systemet",
+  }
+  const icons = { light: Sun, dark: Moon, system: Monitor }
+  const Icon = icons[mode]
 
   return (
     <button
       type="button"
-      onClick={toggle}
-      aria-pressed={dark}
-      title={dark ? "Byt till ljust läge" : "Byt till mörkt läge"}
-      aria-label={dark ? "Byt till ljust läge" : "Byt till mörkt läge"}
+      onClick={cycle}
+      title={labels[mode]}
+      aria-label={labels[mode]}
       className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
     >
-      {dark ? <Sun size={16} /> : <Moon size={16} />}
+      <Icon size={16} />
     </button>
   )
 }
@@ -65,7 +94,6 @@ const SECTION_ICONS: Record<string, React.ElementType> = {
   Start: House,
   Live: Broadcast,
   "Alla serier": Rows,
-  "Om sidan": Info,
 }
 
 function isItemActive(location: string, href: string) {
@@ -215,14 +243,6 @@ export function AppShell({
           </SidebarContent>
           <SidebarFooter>
             <div className="flex items-center gap-1">
-              <a
-                href="/om"
-                title="Om OpenFloorball"
-                aria-label="Om OpenFloorball"
-                className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              >
-                <Info size={16} />
-              </a>
               <a
                 href="https://github.com/rickyhugo/openfloorball"
                 target="_blank"

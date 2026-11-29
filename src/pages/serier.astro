@@ -104,15 +104,34 @@ const genders = [
       </p>
     </header>
 
-    <section class="mt-6 space-y-3">
+    <section class="mt-6 flex flex-wrap items-center gap-2">
+      <label class="relative">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 256 256"
+          class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <path d="M229.66,218.34l-32-32a8,8,0,0,0-11.32,11.32l24,24a8,8,0,0,0,11.32,0,104.11,104.11,0,0,0,0-147.08A104.11,104.11,0,0,0,74.34,81.34,8,8,0,0,0,85.66,92.66,88.09,88.09,0,0,1,218.34,206.66Z"></path>
+        </svg>
+        <input
+          id="serie-search"
+          type="search"
+          placeholder="Sök serie"
+          autocomplete="off"
+          spellcheck="false"
+          class="h-8 w-52 rounded-none border bg-background pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring"
+        />
+      </label>
       <div class="flex flex-wrap items-center gap-2">
-        <span class="mr-1 text-xs tracking-wider text-muted-foreground uppercase">
+        <span class="text-xs tracking-wider text-muted-foreground uppercase">
           Land
         </span>
         <a
           href={href({ land: "", niva: "" })}
           class:list={[
-            "rounded-full border px-3 py-1 text-xs transition-colors",
+            "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
             !land
               ? "border-foreground bg-foreground text-background"
               : "hover:bg-muted",
@@ -124,29 +143,27 @@ const genders = [
           <a
             href={href({ land: country.id, niva: "" })}
             class:list={[
-              "rounded-full border px-3 py-1 text-xs transition-colors",
+              "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
               land === country.id
                 ? "border-foreground bg-foreground text-background"
                 : "hover:bg-muted",
             ]}
           >
             {country.name}
-            <span class="ml-1 opacity-60">{country.competitions}</span>
+            <span class="opacity-60">{country.competitions}</span>
           </a>
         ))}
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <span class="mr-1 text-xs tracking-wider text-muted-foreground uppercase">
-          Kön
-        </span>
-        {genders.map((gender) => (
+      <div class="inline-flex h-8 items-center overflow-hidden border">
+        {genders.map((gender, index) => (
           <a
             href={href({ kon: gender.key })}
             class:list={[
-              "rounded-full border px-3 py-1 text-xs transition-colors",
+              "inline-flex h-full items-center px-3 text-xs transition-colors",
+              index > 0 && "border-l",
               kon === gender.key
-                ? "border-foreground bg-foreground text-background"
+                ? "bg-foreground text-background"
                 : "hover:bg-muted",
             ]}
           >
@@ -156,13 +173,13 @@ const genders = [
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <span class="mr-1 text-xs tracking-wider text-muted-foreground uppercase">
+        <span class="text-xs tracking-wider text-muted-foreground uppercase">
           Nivå
         </span>
         <a
           href={href({ niva: "" })}
           class:list={[
-            "rounded-full border px-3 py-1 text-xs transition-colors",
+            "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
             !niva
               ? "border-foreground bg-foreground text-background"
               : "hover:bg-muted",
@@ -174,14 +191,14 @@ const genders = [
           <a
             href={href({ niva: key })}
             class:list={[
-              "rounded-full border px-3 py-1 text-xs transition-colors",
+              "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
               niva === key
                 ? "border-foreground bg-foreground text-background"
                 : "hover:bg-muted",
             ]}
           >
             {group.label}
-            <span class="ml-1 opacity-60">{group.items.length}</span>
+            <span class="opacity-60">{group.items.length}</span>
           </a>
         ))}
       </div>
@@ -195,7 +212,7 @@ const genders = [
         .map((country) => {
           const items = filtered.filter((row) => row.countryId === country.id)
           return (
-            <section class="mt-10">
+            <section class="mt-10" data-country-section>
               <div class="flex items-baseline justify-between gap-4 border-b pb-2">
                 <h2 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
                   {country.name}
@@ -215,6 +232,11 @@ const genders = [
                     <li>
                       <a
                         href={`/serie/${item.externalId}`}
+                        data-series-name={(
+                          item.name +
+                          " " +
+                          (item.regionName ?? "")
+                        ).toLowerCase()}
                         class="flex min-w-0 items-center justify-between gap-3 px-1 py-2.5 text-sm transition-colors hover:bg-muted/50"
                       >
                         <span class="min-w-0">
@@ -244,5 +266,40 @@ const genders = [
         Inga serier matchar filtret.
       </p>
     )}
+    <p
+      id="serie-nohits"
+      style="display: none"
+      class="mt-10 text-sm text-muted-foreground"
+    >
+      Inga serier matchar sökningen.
+    </p>
   </div>
 </Layout>
+
+<script>
+  const input = document.getElementById("serie-search")
+  const sections = [
+    ...document.querySelectorAll<HTMLElement>("[data-country-section]"),
+  ]
+  const noHits = document.getElementById("serie-nohits")
+  if (input instanceof HTMLInputElement && noHits) {
+    input.addEventListener("input", () => {
+      const query = input.value.trim().toLowerCase()
+      let anyVisible = false
+      for (const section of sections) {
+        let sectionHasHits = false
+        for (const row of section.querySelectorAll<HTMLElement>(
+          "[data-series-name]"
+        )) {
+          const name = row.getAttribute("data-series-name") ?? ""
+          const hit = !query || name.includes(query)
+          row.style.display = hit ? "" : "none"
+          if (hit) sectionHasHits = true
+        }
+        section.style.display = sectionHasHits ? "" : "none"
+        if (sectionHasHits) anyVisible = true
+      }
+      noHits.style.display = anyVisible ? "none" : ""
+    })
+  }
+</script>
