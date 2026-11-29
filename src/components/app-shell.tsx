@@ -9,6 +9,7 @@ import {
   Sun,
 } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import { Logo } from "@/components/logo"
 import { SearchBox } from "@/components/search-box"
 import {
   Sidebar,
@@ -164,8 +165,9 @@ export function AppShell({
           <SidebarHeader>
             <a
               href="/"
-              className="px-2 py-1.5 font-heading text-lg font-semibold tracking-tight"
+              className="flex items-center gap-2 px-2 py-1.5 font-heading text-lg font-semibold tracking-tight"
             >
+              <Logo />
               OpenFloorball
             </a>
           </SidebarHeader>
