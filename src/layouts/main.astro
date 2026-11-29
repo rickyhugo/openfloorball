@@ -1,7 +1,6 @@
 ---
 import "@/styles/global.css"
 import { AppShell, type NavGroup } from "@/components/app-shell"
-import { listCompetitions, listCountries } from "@/lib/db/queries"
 
 type Props = {
   title?: string
@@ -13,41 +12,6 @@ const {
   description = "Tabeller, resultat och statistik.",
 } = Astro.props
 
-const allCompetitions = await listCompetitions()
-const latestSeason = allCompetitions.reduce(
-  (latest, row) => (row.seasonLabel > latest ? row.seasonLabel : latest),
-  ""
-)
-const competitions = allCompetitions.filter(
-  (row) => row.seasonLabel === latestSeason
-)
-const countries = await listCountries(latestSeason)
-
-const topPattern: Record<string, RegExp> = {
-  SE: /SSL/,
-  FI: /F-Liiga/,
-  CH: /L-UPL/,
-}
-
-const countryNav = countries.map((country) => {
-  const inCountry = competitions.filter((row) => row.countryId === country.id)
-  const pattern = topPattern[country.id]
-  const pick = (gender: "men" | "women") => {
-    const rows = inCountry.filter((row) => row.gender === gender)
-    return pattern
-      ? (rows.find((row) => pattern.test(row.name)) ?? rows[0])
-      : rows[0]
-  }
-  const men = pick("men")
-  const women = pick("women")
-  const items = [
-    men ? { label: "Herrar", href: `/serie/${men.externalId}` } : null,
-    women ? { label: "Damer", href: `/serie/${women.externalId}` } : null,
-    { label: "Alla serier", href: `/serier?land=${country.id}` },
-  ].filter((item): item is { label: string; href: string } => item !== null)
-  return { label: country.name, items }
-})
-
 const nav: NavGroup[] = [
   {
     label: "Översikt",
@@ -57,7 +21,6 @@ const nav: NavGroup[] = [
       { label: "Alla serier", href: "/serier" },
     ],
   },
-  { label: "Länder", countries: countryNav },
 ]
 ---
 

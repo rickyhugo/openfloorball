@@ -17,6 +17,7 @@ const params = Astro.url.searchParams
 const land = params.get("land") ?? ""
 const kon = params.get("kon") ?? ""
 const niva = params.get("niva") ?? ""
+const q = (params.get("q") ?? "").trim()
 
 function levelOf(name: string) {
   if (/^SSL/i.test(name)) return { key: "ssl", label: "SSL", rank: 0 }
@@ -33,12 +34,18 @@ function levelOf(name: string) {
   return { key: "ovrigt", label: "Övrigt", rank: 50 }
 }
 
-function href(next: { land?: string; kon?: string; niva?: string }) {
+function href(next: {
+  land?: string
+  kon?: string
+  niva?: string
+  q?: string
+}) {
   const query = new URLSearchParams()
   const values = {
     land: next.land ?? land,
     kon: next.kon ?? kon,
     niva: next.niva ?? niva,
+    q: next.q ?? q,
   }
   for (const [key, value] of Object.entries(values)) {
     if (value) query.set(key, value)
@@ -51,7 +58,9 @@ const countryRows = countries.filter((row) => !land || row.id === land)
 const byCountry = current.filter((row) => !land || row.countryId === land)
 const byGender = byCountry.filter((row) => !kon || row.gender === kon)
 const filtered = byGender.filter(
-  (row) => !niva || levelOf(row.name).key === niva
+  (row) =>
+    (!niva || levelOf(row.name).key === niva) &&
+    (!q || row.name.toLowerCase().includes(q.toLowerCase()))
 )
 
 const levels = new Map<
@@ -105,25 +114,31 @@ const genders = [
     </header>
 
     <section class="mt-6 flex flex-wrap items-center gap-2">
-      <label class="relative">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 256 256"
-          class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-          fill="currentColor"
-          aria-hidden="true"
-        >
-          <path d="M229.66,218.34l-32-32a8,8,0,0,0-11.32,11.32l24,24a8,8,0,0,0,11.32,0,104.11,104.11,0,0,0,0-147.08A104.11,104.11,0,0,0,74.34,81.34,8,8,0,0,0,85.66,92.66,88.09,88.09,0,0,1,218.34,206.66Z"></path>
-        </svg>
-        <input
-          id="serie-search"
-          type="search"
-          placeholder="Sök serie"
-          autocomplete="off"
-          spellcheck="false"
-          class="h-8 w-52 rounded-none border bg-background pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring"
-        />
-      </label>
+      <form method="get" action="/serier" class="contents">
+        {land ? <input type="hidden" name="land" value={land} /> : null}
+        {kon ? <input type="hidden" name="kon" value={kon} /> : null}
+        {niva ? <input type="hidden" name="niva" value={niva} /> : null}
+        <label class="relative">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 256 256"
+            class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M229.66,218.34l-32-32a8,8,0,0,0-11.32,11.32l24,24a8,8,0,0,0,11.32,0,104.11,104.11,0,0,0,0-147.08A104.11,104.11,0,0,0,74.34,81.34,8,8,0,0,0,85.66,92.66,88.09,88.09,0,0,1,218.34,206.66Z"></path>
+          </svg>
+          <input
+            name="q"
+            type="search"
+            value={q}
+            placeholder="Sök serie"
+            autocomplete="off"
+            spellcheck="false"
+            class="h-8 w-52 rounded-none border bg-background pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring"
+          />
+        </label>
+      </form>
       <div class="flex flex-wrap items-center gap-2">
         <span class="text-xs tracking-wider text-muted-foreground uppercase">
           Land
@@ -212,7 +227,7 @@ const genders = [
         .map((country) => {
           const items = filtered.filter((row) => row.countryId === country.id)
           return (
-            <section class="mt-10" data-country-section>
+            <section class="mt-10">
               <div class="flex items-baseline justify-between gap-4 border-b pb-2">
                 <h2 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
                   {country.name}
@@ -232,11 +247,6 @@ const genders = [
                     <li>
                       <a
                         href={`/serie/${item.externalId}`}
-                        data-series-name={(
-                          item.name +
-                          " " +
-                          (item.regionName ?? "")
-                        ).toLowerCase()}
                         class="flex min-w-0 items-center justify-between gap-3 px-1 py-2.5 text-sm transition-colors hover:bg-muted/50"
                       >
                         <span class="min-w-0">
@@ -266,40 +276,5 @@ const genders = [
         Inga serier matchar filtret.
       </p>
     )}
-    <p
-      id="serie-nohits"
-      style="display: none"
-      class="mt-10 text-sm text-muted-foreground"
-    >
-      Inga serier matchar sökningen.
-    </p>
   </div>
 </Layout>
-
-<script>
-  const input = document.getElementById("serie-search")
-  const sections = [
-    ...document.querySelectorAll<HTMLElement>("[data-country-section]"),
-  ]
-  const noHits = document.getElementById("serie-nohits")
-  if (input instanceof HTMLInputElement && noHits) {
-    input.addEventListener("input", () => {
-      const query = input.value.trim().toLowerCase()
-      let anyVisible = false
-      for (const section of sections) {
-        let sectionHasHits = false
-        for (const row of section.querySelectorAll<HTMLElement>(
-          "[data-series-name]"
-        )) {
-          const name = row.getAttribute("data-series-name") ?? ""
-          const hit = !query || name.includes(query)
-          row.style.display = hit ? "" : "none"
-          if (hit) sectionHasHits = true
-        }
-        section.style.display = sectionHasHits ? "" : "none"
-        if (sectionHasHits) anyVisible = true
-      }
-      noHits.style.display = anyVisible ? "none" : ""
-    })
-  }
-</script>
