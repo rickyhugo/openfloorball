@@ -21,7 +21,6 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarInset,
   SidebarMenu,
   SidebarMenuButton,
@@ -224,16 +223,7 @@ export function AppShell({
           collapsible="offcanvas"
           className="group-data-[side=left]:border-r-0"
         >
-          <SidebarHeader>
-            <a
-              href="/"
-              className="flex items-center gap-2 px-2 py-1.5 font-heading text-lg font-semibold tracking-tight"
-            >
-              <Logo />
-              OpenFloorball
-            </a>
-          </SidebarHeader>
-          <SidebarContent>
+          <SidebarContent className="pt-3">
             <SidebarSearchButton onOpen={() => setPaletteOpen(true)} />
             {nav.map((group) => (
               <SidebarGroup key={group.label}>
@@ -293,7 +283,7 @@ export function AppShell({
                 title="Visa eller dölj meny"
                 aria-label="Visa eller dölj meny"
               />
-              <div className="ml-auto flex min-w-0 items-center gap-2">
+              <div className="ml-auto flex min-w-0 items-center gap-3 sm:gap-5">
                 <button
                   type="button"
                   aria-label="Öppna sökpalett"
@@ -310,11 +300,14 @@ export function AppShell({
                 </button>
                 <a
                   href="/"
-                  aria-label="Till startsidan"
-                  title="Till startsidan"
-                  className="inline-flex size-9 shrink-0 items-center justify-center text-foreground transition-colors hover:bg-muted"
+                  aria-label="OpenFloorball, till startsidan"
+                  title="OpenFloorball"
+                  className="ml-1 flex shrink-0 items-center gap-2 border-l py-2 pl-4 text-foreground transition-colors hover:text-foreground/80 sm:ml-2 sm:gap-2.5 sm:pl-5"
                 >
                   <Logo className="size-6" />
+                  <span className="hidden font-heading text-sm font-semibold tracking-tight sm:inline">
+                    OpenFloorball
+                  </span>
                 </a>
               </div>
             </header>
