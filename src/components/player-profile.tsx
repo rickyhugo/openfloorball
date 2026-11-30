@@ -85,11 +85,18 @@ type StatValues = {
   goalsAgainst: number
 }
 
+type TeamInfo = {
+  name: string
+  teamExternalId: string
+  competitionExternalId: string
+}
+
 type StatGroup = StatValues & {
   key: string
   seasonLabel: string
   leagueLabel: string
-  teams: Set<string>
+  leagueExternalId: string
+  teams: Map<string, TeamInfo>
 }
 
 const EMPTY_STATS: StatValues = {
@@ -112,6 +119,19 @@ function savePercentage(
   return (
     ((goalie.shotsAgainst - goalie.goalsAgainst) / goalie.shotsAgainst) * 100
   )
+}
+
+// Goalie rows also fill "matches", and skaters can have a single goalie cameo.
+function detectGoalie(position: string | null, rows: PlayerRow[]) {
+  if (!rows.some((row) => row.goalieMatches !== null)) return false
+  if (position === "Målvakt") return true
+  const goalieMatches = sum(rows.map((row) => row.goalieMatches))
+  const matches = sum(rows.map((row) => row.matches))
+  if (goalieMatches === 0) return matches === 0
+  const goals = sum(rows.map((row) => row.goals))
+  const assists = sum(rows.map((row) => row.assists))
+  if (goals + assists > 0) return false
+  return goalieMatches * 2 >= matches
 }
 
 function FilterSelect({
@@ -180,6 +200,99 @@ function StatGrid({
       ))}
     </dl>
   )
+}
+
+type BarItem = {
+  label: string
+  value: number
+  display: string
+}
+
+function SeasonBars({ items, max }: { items: BarItem[]; max: number }) {
+  return (
+    <ul className="mt-3 space-y-2">
+      {items.map((item) => {
+        const width =
+          max > 0
+            ? Math.max((item.value / max) * 100, item.value > 0 ? 1 : 0)
+            : 0
+        return (
+          <li
+            key={item.label}
+            className="grid grid-cols-[4.5rem_1fr_3.5rem] items-center gap-3"
+          >
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {item.label}
+            </span>
+            <span className="h-2.5 bg-muted" aria-hidden="true">
+              <span
+                className="block h-full bg-foreground"
+                style={{ width: `${width}%` }}
+              />
+            </span>
+            <span className="text-right text-xs font-semibold tabular-nums">
+              {item.display}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function CareerGrid({
+  items,
+}: {
+  items: Array<{ label: string; value: string }>
+}) {
+  return (
+    <dl
+      className={cn(
+        "mt-3 grid grid-cols-3 gap-2",
+        items.length === 6 ? "sm:grid-cols-6" : "sm:grid-cols-5"
+      )}
+    >
+      {items.map((item) => (
+        <div key={item.label} className="border px-3 py-2">
+          <dt className="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+            {item.label}
+          </dt>
+          <dd className="mt-0.5 font-heading text-lg font-semibold tabular-nums">
+            {item.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+type CompetitionSummary = {
+  key: string
+  competitionName: string
+  competitionExternalId: string
+  clubName: string
+  teamExternalId: string
+  matches: number
+  goals: number
+  points: number
+  goalieMatches: number
+  shotsAgainst: number
+  goalsAgainst: number
+  hasSkater: boolean
+  hasGoalie: boolean
+}
+
+function competitionStats(summary: CompetitionSummary, goalie: boolean) {
+  if (goalie) {
+    if (!summary.hasGoalie) return "M - · Skott - · IM - · R% -"
+    const percentage = savePercentage({
+      shotsAgainst: summary.shotsAgainst,
+      goalsAgainst: summary.goalsAgainst,
+    })
+    return `M ${summary.goalieMatches} · Skott ${summary.shotsAgainst} · IM ${summary.goalsAgainst} · R% ${percentage != null ? percentage.toFixed(2) : "-"}`
+  }
+  if (!summary.hasSkater) return "M - · Mål - · P -"
+  return `M ${summary.matches} · Mål ${summary.goals} · P ${summary.points}`
 }
 
 type Column = {
@@ -276,17 +389,29 @@ function BreakdownTable({
               <TableCell className="whitespace-nowrap tabular-nums">
                 {group.seasonLabel}
               </TableCell>
-              <TableCell
-                className="max-w-52 truncate"
-                title={group.leagueLabel}
-              >
-                {group.leagueLabel}
+              <TableCell className="max-w-52 truncate">
+                <a
+                  href={`/serie/${group.leagueExternalId}`}
+                  title={group.leagueLabel}
+                  className="underline decoration-border underline-offset-4 hover:text-foreground"
+                >
+                  {group.leagueLabel}
+                </a>
               </TableCell>
-              <TableCell
-                className="hidden max-w-52 truncate text-muted-foreground sm:table-cell"
-                title={[...group.teams].join(", ")}
-              >
-                {[...group.teams].join(", ")}
+              <TableCell className="hidden max-w-52 truncate text-muted-foreground sm:table-cell">
+                {[...group.teams.values()].map((team, index) => (
+                  <React.Fragment
+                    key={`${team.competitionExternalId}|${team.teamExternalId}`}
+                  >
+                    {index > 0 ? ", " : null}
+                    <a
+                      href={`/lag/${team.competitionExternalId}/${team.teamExternalId}`}
+                      className="underline decoration-border underline-offset-4 hover:text-foreground"
+                    >
+                      {team.name}
+                    </a>
+                  </React.Fragment>
+                ))}
               </TableCell>
               {columns.map((column) => (
                 <TableCell key={column.label} className={statCellClass(column)}>
@@ -328,7 +453,15 @@ export function PlayerProfile({
     [rows]
   )
   const latest = rows[0] ?? null
-  const [season, setSeason] = React.useState(seasons[0] ?? ALL)
+  const latestSeason = latest?.seasonLabel ?? null
+  const latestSeasonRows = React.useMemo(
+    () =>
+      latestSeason
+        ? rows.filter((row) => row.seasonLabel === latestSeason)
+        : [],
+    [latestSeason, rows]
+  )
+  const [season, setSeason] = React.useState(ALL)
   const [league, setLeague] = React.useState(ALL)
 
   const allLeagues = React.useMemo(() => {
@@ -370,20 +503,6 @@ export function PlayerProfile({
 
   const showPlusMinus = skaterRows.some((row) => row.plusMinus !== null)
   const showShots = skaterRows.some((row) => row.shots !== null)
-  const skaterTotals = {
-    matches: sum(skaterRows.map((row) => row.matches)),
-    goals: sum(skaterRows.map((row) => row.goals)),
-    assists: sum(skaterRows.map((row) => row.assists)),
-    points: sum(skaterRows.map((row) => row.points)),
-    penaltyMinutes: sum(skaterRows.map((row) => row.penaltyMinutes)),
-  }
-
-  const goalieTotals = {
-    matches: sum(goalieRows.map((row) => row.goalieMatches)),
-    shotsAgainst: sum(goalieRows.map((row) => row.shotsAgainst)),
-    goalsAgainst: sum(goalieRows.map((row) => row.goalsAgainst)),
-  }
-  const goaliePercentage = savePercentage(goalieTotals)
 
   const leagueLabels = React.useMemo(
     () => new Map(allLeagues.map((item) => [item.key, item.label])),
@@ -402,9 +521,14 @@ export function PlayerProfile({
           key,
           seasonLabel: row.seasonLabel,
           leagueLabel: leagueLabels.get(leagueKey(row)) ?? row.competitionName,
-          teams: new Set<string>(),
+          leagueExternalId: row.competitionExternalId,
+          teams: new Map<string, TeamInfo>(),
         } satisfies StatGroup)
-      group.teams.add(row.teamName)
+      group.teams.set(`${row.competitionExternalId}|${row.teamExternalId}`, {
+        name: row.teamName,
+        teamExternalId: row.teamExternalId,
+        competitionExternalId: row.competitionExternalId,
+      })
       if (goalie) {
         group.goalieMatches += row.goalieMatches ?? 0
         group.shotsAgainst += row.shotsAgainst ?? 0
@@ -456,6 +580,173 @@ export function PlayerProfile({
     .map((part) => part[0]?.toUpperCase())
     .join("")
 
+  const currentGoalie = detectGoalie(person.position, latestSeasonRows)
+  const currentSkaterRows = latestSeasonRows.filter(
+    (row) => row.matches !== null
+  )
+  const currentGoalieRows = latestSeasonRows.filter(
+    (row) => row.goalieMatches !== null
+  )
+
+  const latestCompetitions = React.useMemo(() => {
+    const map = new Map<string, CompetitionSummary>()
+    for (const row of latestSeasonRows) {
+      const key = `${row.competitionExternalId}|${row.teamExternalId}`
+      const summary =
+        map.get(key) ??
+        ({
+          key,
+          competitionName: row.competitionName,
+          competitionExternalId: row.competitionExternalId,
+          clubName: row.clubName,
+          teamExternalId: row.teamExternalId,
+          matches: 0,
+          goals: 0,
+          points: 0,
+          goalieMatches: 0,
+          shotsAgainst: 0,
+          goalsAgainst: 0,
+          hasSkater: false,
+          hasGoalie: false,
+        } satisfies CompetitionSummary)
+      if (row.matches !== null) {
+        summary.hasSkater = true
+        summary.matches += row.matches
+        summary.goals += row.goals ?? 0
+        summary.points += row.points ?? 0
+      }
+      if (row.goalieMatches !== null) {
+        summary.hasGoalie = true
+        summary.goalieMatches += row.goalieMatches
+        summary.shotsAgainst += row.shotsAgainst ?? 0
+        summary.goalsAgainst += row.goalsAgainst ?? 0
+      }
+      map.set(key, summary)
+    }
+    return [...map.values()]
+  }, [latestSeasonRows])
+
+  const currentSkaterTotals = {
+    matches: sum(currentSkaterRows.map((row) => row.matches)),
+    goals: sum(currentSkaterRows.map((row) => row.goals)),
+    assists: sum(currentSkaterRows.map((row) => row.assists)),
+    points: sum(currentSkaterRows.map((row) => row.points)),
+    penaltyMinutes: sum(currentSkaterRows.map((row) => row.penaltyMinutes)),
+  }
+  const currentGoalieTotals = {
+    matches: sum(currentGoalieRows.map((row) => row.goalieMatches)),
+    shotsAgainst: sum(currentGoalieRows.map((row) => row.shotsAgainst)),
+    goalsAgainst: sum(currentGoalieRows.map((row) => row.goalsAgainst)),
+  }
+  const currentSavePercentage = savePercentage(currentGoalieTotals)
+
+  const currentStatItems = currentGoalie
+    ? [
+        { label: "Matcher", value: String(currentGoalieTotals.matches) },
+        { label: "Skott", value: String(currentGoalieTotals.shotsAgainst) },
+        { label: "IM", value: String(currentGoalieTotals.goalsAgainst) },
+        {
+          label: "Räddning %",
+          value:
+            currentSavePercentage != null
+              ? currentSavePercentage.toFixed(2)
+              : "-",
+        },
+      ]
+    : [
+        { label: "Matcher", value: String(currentSkaterTotals.matches) },
+        { label: "Mål", value: String(currentSkaterTotals.goals) },
+        { label: "Assists", value: String(currentSkaterTotals.assists) },
+        { label: "Poäng", value: String(currentSkaterTotals.points) },
+        {
+          label: "Utvisning",
+          value: String(currentSkaterTotals.penaltyMinutes),
+        },
+      ]
+
+  const analyticsGoalie = currentGoalie
+
+  const pointsBySeason = new Map<string, number>()
+  for (const row of skaterRows) {
+    pointsBySeason.set(
+      row.seasonLabel,
+      (pointsBySeason.get(row.seasonLabel) ?? 0) + (row.points ?? 0)
+    )
+  }
+  const skaterSeasonBars = [...pointsBySeason.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([label, value]) => ({ label, value, display: String(value) }))
+  const maxPoints = Math.max(0, ...skaterSeasonBars.map((item) => item.value))
+
+  const goalieBySeason = new Map<
+    string,
+    { shotsAgainst: number; goalsAgainst: number }
+  >()
+  for (const row of goalieRows) {
+    const entry = goalieBySeason.get(row.seasonLabel) ?? {
+      shotsAgainst: 0,
+      goalsAgainst: 0,
+    }
+    entry.shotsAgainst += row.shotsAgainst ?? 0
+    entry.goalsAgainst += row.goalsAgainst ?? 0
+    goalieBySeason.set(row.seasonLabel, entry)
+  }
+  const goalieSeasonBars = [...goalieBySeason.entries()]
+    .map(([label, value]) => ({ label, value: savePercentage(value) }))
+    .filter(
+      (item): item is { label: string; value: number } => item.value !== null
+    )
+    .sort((a, b) => b.label.localeCompare(a.label))
+    .map(({ label, value }) => ({
+      label,
+      value,
+      display: value.toFixed(2),
+    }))
+  const maxSavePercentage = Math.max(
+    0,
+    ...goalieSeasonBars.map((item) => item.value)
+  )
+
+  const careerSkater = {
+    matches: sum(rows.map((row) => row.matches)),
+    goals: sum(rows.map((row) => row.goals)),
+    assists: sum(rows.map((row) => row.assists)),
+    points: sum(rows.map((row) => row.points)),
+    penaltyMinutes: sum(rows.map((row) => row.penaltyMinutes)),
+  }
+  const careerGoalie = {
+    matches: sum(rows.map((row) => row.goalieMatches)),
+    shotsAgainst: sum(rows.map((row) => row.shotsAgainst)),
+    goalsAgainst: sum(rows.map((row) => row.goalsAgainst)),
+  }
+  const careerSavePercentage = savePercentage(careerGoalie)
+  const careerItems = analyticsGoalie
+    ? [
+        { label: "Säsonger", value: String(seasons.length) },
+        { label: "Matcher", value: String(careerGoalie.matches) },
+        { label: "Skott", value: String(careerGoalie.shotsAgainst) },
+        { label: "IM", value: String(careerGoalie.goalsAgainst) },
+        {
+          label: "Räddning %",
+          value:
+            careerSavePercentage != null
+              ? careerSavePercentage.toFixed(2)
+              : "-",
+        },
+      ]
+    : [
+        { label: "Säsonger", value: String(seasons.length) },
+        { label: "Matcher", value: String(careerSkater.matches) },
+        { label: "Mål", value: String(careerSkater.goals) },
+        { label: "Assists", value: String(careerSkater.assists) },
+        { label: "Poäng", value: String(careerSkater.points) },
+        { label: "Utv", value: String(careerSkater.penaltyMinutes) },
+      ]
+
+  const analyticsBars = analyticsGoalie ? goalieSeasonBars : skaterSeasonBars
+  const analyticsMax = analyticsGoalie ? maxSavePercentage : maxPoints
+  const hasHistory = skaterRows.length > 0 || goalieRows.length > 0
+
   return (
     <div>
       <header className="flex flex-col gap-5 border-b pb-7 sm:flex-row sm:items-center">
@@ -500,109 +791,143 @@ export function PlayerProfile({
         </div>
       </header>
 
-      <section className="flex flex-col gap-3 border-b py-5 sm:flex-row">
-        <FilterSelect label="Säsong" value={season} onChange={changeSeason}>
-          <option value={ALL}>Alla säsonger</option>
-          {seasons.map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
-        </FilterSelect>
-        <FilterSelect label="Serie" value={league} onChange={changeLeague}>
-          <option value={ALL}>Alla serier</option>
-          {seasonLeagues.map((item) => (
-            <option key={item.key} value={item.key}>
-              {item.label}
-            </option>
-          ))}
-        </FilterSelect>
+      {latest ? (
+        <section className="border-b py-7">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+            <h2 className="font-heading text-xl font-semibold">Denna säsong</h2>
+            <p className="text-sm text-muted-foreground">
+              {latest.seasonLabel} · {latest.competitionName} ·{" "}
+              {latest.clubName}
+            </p>
+          </div>
+          {currentGoalie || currentSkaterRows.length > 0 ? (
+            <div className="mt-3">
+              <StatGrid
+                columns={currentGoalie ? 4 : 5}
+                items={currentStatItems}
+              />
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">
+              Ingen statistik för säsongen.
+            </p>
+          )}
+          {latestCompetitions.length > 1 ? (
+            <ul className="mt-4 divide-y border-y">
+              {latestCompetitions.map((competition) => (
+                <li
+                  key={competition.key}
+                  className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5 text-sm"
+                >
+                  <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                    <a
+                      href={`/serie/${competition.competitionExternalId}`}
+                      className="max-w-full truncate underline decoration-border underline-offset-4 hover:text-foreground"
+                    >
+                      {competition.competitionName}
+                    </a>
+                    <span className="text-muted-foreground">·</span>
+                    <a
+                      href={`/lag/${competition.competitionExternalId}/${competition.teamExternalId}`}
+                      className="max-w-full truncate underline decoration-border underline-offset-4 hover:text-foreground"
+                    >
+                      {competition.clubName}
+                    </a>
+                  </span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {competitionStats(competition, currentGoalie)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
+      <section className="pt-9">
+        <div className="max-w-2xl">
+          <h2 className="font-heading text-xl font-semibold">Historik</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Alla säsonger och serier. Filtrera för att följa utvecklingen.
+          </p>
+        </div>
+
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+          <FilterSelect label="Säsong" value={season} onChange={changeSeason}>
+            <option value={ALL}>Alla säsonger</option>
+            {seasons.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </FilterSelect>
+          <FilterSelect label="Serie" value={league} onChange={changeLeague}>
+            <option value={ALL}>Alla serier</option>
+            {seasonLeagues.map((item) => (
+              <option key={item.key} value={item.key}>
+                {item.label}
+              </option>
+            ))}
+          </FilterSelect>
+        </div>
+
+        {skaterRows.length > 0 ? (
+          <div className="mt-8">
+            <div className="flex items-baseline justify-between gap-4">
+              <h3 className="font-heading text-lg font-semibold">
+                Per säsong och serie
+              </h3>
+              <span className="text-xs text-muted-foreground">
+                {skaterGroups.length}
+              </span>
+            </div>
+            <div className="mt-2 border-y">
+              <BreakdownTable
+                groups={skaterGroups}
+                showPlusMinus={showPlusMinus}
+                showShots={showShots}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {goalieRows.length > 0 ? (
+          <div className="mt-8">
+            <h3 className="font-heading text-lg font-semibold">
+              Målvakt per säsong
+            </h3>
+            <div className="mt-2 border-y">
+              <BreakdownTable groups={goalieGroups} goalie />
+            </div>
+          </div>
+        ) : null}
+
+        {hasHistory ? (
+          <div className="mt-10 border-t pt-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h3 className="font-heading text-lg font-semibold">
+                {analyticsGoalie ? "Räddning % per säsong" : "Poäng per säsong"}
+              </h3>
+              <span className="text-xs text-muted-foreground">
+                {analyticsBars.length}
+              </span>
+            </div>
+            {analyticsBars.length > 0 ? (
+              <SeasonBars items={analyticsBars} max={analyticsMax} />
+            ) : (
+              <p className="mt-3 text-sm text-muted-foreground">
+                Ingen statistik för valet.
+              </p>
+            )}
+            <h3 className="mt-8 font-heading text-lg font-semibold">Karriär</h3>
+            <CareerGrid items={careerItems} />
+          </div>
+        ) : (
+          <p className="mt-10 text-sm text-muted-foreground">
+            Ingen statistik för valet.
+          </p>
+        )}
       </section>
-
-      {skaterRows.length > 0 ? (
-        <section className="mt-7">
-          <h2 className="font-heading text-xl font-semibold">
-            Sammanställning
-          </h2>
-          <div className="mt-3">
-            <StatGrid
-              items={[
-                { label: "Matcher", value: String(skaterTotals.matches) },
-                { label: "Mål", value: String(skaterTotals.goals) },
-                { label: "Assists", value: String(skaterTotals.assists) },
-                { label: "Poäng", value: String(skaterTotals.points) },
-                {
-                  label: "Utvisning",
-                  value: String(skaterTotals.penaltyMinutes),
-                },
-              ]}
-            />
-          </div>
-        </section>
-      ) : null}
-
-      {goalieRows.length > 0 ? (
-        <section className="mt-7">
-          <h2 className="font-heading text-xl font-semibold">Målvakt</h2>
-          <div className="mt-3">
-            <StatGrid
-              columns={4}
-              items={[
-                { label: "Matcher", value: String(goalieTotals.matches) },
-                { label: "Skott", value: String(goalieTotals.shotsAgainst) },
-                {
-                  label: "Insläppta",
-                  value: String(goalieTotals.goalsAgainst),
-                },
-                {
-                  label: "Räddning %",
-                  value:
-                    goaliePercentage != null
-                      ? goaliePercentage.toFixed(2)
-                      : "-",
-                },
-              ]}
-            />
-          </div>
-        </section>
-      ) : null}
-
-      {skaterRows.length > 0 ? (
-        <section className="mt-10">
-          <div className="flex items-baseline justify-between gap-4">
-            <h2 className="font-heading text-xl font-semibold">
-              Per säsong och serie
-            </h2>
-            <span className="text-xs text-muted-foreground">
-              {skaterGroups.length}
-            </span>
-          </div>
-          <div className="mt-3 border-y">
-            <BreakdownTable
-              groups={skaterGroups}
-              showPlusMinus={showPlusMinus}
-              showShots={showShots}
-            />
-          </div>
-        </section>
-      ) : null}
-
-      {goalieRows.length > 0 ? (
-        <section className="mt-10">
-          <h2 className="font-heading text-xl font-semibold">
-            Målvakt per säsong
-          </h2>
-          <div className="mt-3 border-y">
-            <BreakdownTable groups={goalieGroups} goalie />
-          </div>
-        </section>
-      ) : null}
-
-      {skaterRows.length === 0 && goalieRows.length === 0 ? (
-        <p className="mt-10 text-sm text-muted-foreground">
-          Ingen statistik för valet.
-        </p>
-      ) : null}
     </div>
   )
 }
