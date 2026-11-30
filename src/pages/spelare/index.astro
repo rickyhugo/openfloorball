@@ -44,8 +44,6 @@ function listHref(next: { q?: string; land?: string; page?: number }) {
   return search.size > 0 ? `/spelare?${search.toString()}` : "/spelare"
 }
 
-const actionLink =
-  "inline-flex h-7 shrink-0 items-center border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
 const pill =
   "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors"
 const pillActive = "border-foreground bg-foreground text-background"
@@ -59,14 +57,7 @@ const pageLink =
       eyebrow={[{ href: "/", label: "Start" }, { label: "Spelare" }]}
       title="Spelare"
       description="Hitta spelare i alla länder och serier."
-    >
-      <a href="/statistik" class={actionLink}>
-        Statistik
-      </a>
-      <a href="/serier" class={actionLink}>
-        Alla serier
-      </a>
-    </PageHeader>
+    />
 
     <section class="mt-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
       <form

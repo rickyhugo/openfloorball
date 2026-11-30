@@ -2,6 +2,11 @@
 import Layout from "@/layouts/main.astro"
 import { PageHeader } from "@/components/page-header"
 import {
+  FilterCombobox,
+  FilterSelect,
+  type FilterOption,
+} from "@/components/filter-dropdown"
+import {
   getStatistics,
   listCompetitions,
   listCountries,
@@ -104,8 +109,26 @@ const tab =
   "inline-flex h-full items-center px-3 text-xs transition-colors whitespace-nowrap"
 const tabActive = "bg-foreground text-background"
 const tabIdle = "hover:bg-muted"
-const select =
-  "h-8 max-w-full rounded-none border bg-background px-2 text-xs outline-none focus-visible:border-ring"
+const countryOptions: FilterOption[] = [
+  { value: "", label: "Alla länder" },
+  ...countries.map((country) => ({ value: country.id, label: country.name })),
+]
+const competitionOptions: FilterOption[] = [
+  { value: "", label: "Alla serier" },
+  ...[
+    ...Map.groupBy(
+      currentCompetitions.filter((row) => !land || row.countryId === land),
+      (row) => row.countryName
+    ),
+  ].flatMap(([countryName, competitions]) =>
+    competitions.map((competition) => ({
+      value: competition.externalId,
+      label: competition.name,
+      group: countryName,
+    }))
+  ),
+]
+const currentParams = Object.fromEntries(Astro.url.searchParams)
 const linkButton =
   "inline-flex h-8 items-center border px-3 text-xs transition-colors hover:bg-muted"
 ---
@@ -119,14 +142,7 @@ const linkButton =
       eyebrow={[{ href: "/", label: "Start" }, { label: "Statistik" }]}
       title="Statistik"
       description={`Säsongen ${seasonLabel} · ${scope}`}
-    >
-      <a href="/serier" class={linkButton}>
-        Alla serier
-      </a>
-      <a href="/spelare" class={linkButton}>
-        Spelare
-      </a>
-    </PageHeader>
+    />
 
     <section class="mt-6 flex flex-wrap items-center gap-2">
       <div
@@ -148,56 +164,25 @@ const linkButton =
         ))}
       </div>
 
-      <form
-        method="get"
-        action="/statistik"
-        class="flex flex-wrap items-center gap-2"
-      >
-        <input type="hidden" name="metric" value={metric} />
-        <label class="sr-only" for="statistik-land">
-          Land
-        </label>
-        <select id="statistik-land" name="land" class={select} data-autosubmit>
-          <option value="" selected={!land}>
-            Alla länder
-          </option>
-          {countries.map((country) => (
-            <option value={country.id} selected={land === country.id}>
-              {country.name}
-            </option>
-          ))}
-        </select>
-
-        <label class="sr-only" for="statistik-serie">
-          Serie
-        </label>
-        <select
-          id="statistik-serie"
-          name="competition"
-          class={select}
-          data-autosubmit
-        >
-          <option value="" selected={!competitionParam}>
-            Alla serier
-          </option>
-          {[...competitionsByCountry].map(([countryName, competitions]) => (
-            <optgroup label={countryName}>
-              {competitions.map((competition) => (
-                <option
-                  value={competition.externalId}
-                  selected={competitionParam === competition.externalId}
-                >
-                  {competition.name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-
-        <button type="submit" class={linkButton}>
-          Filtrera
-        </button>
-      </form>
+      <FilterSelect
+        label="Land"
+        param="land"
+        value={land}
+        options={countryOptions}
+        params={currentParams}
+        basePath="/statistik"
+        clear={["competition"]}
+        client:load
+      />
+      <FilterCombobox
+        label="Serie"
+        param="competition"
+        value={competitionParam}
+        options={competitionOptions}
+        params={currentParams}
+        basePath="/statistik"
+        client:load
+      />
     </section>
 
     <section class="mt-8">
@@ -285,11 +270,3 @@ const linkButton =
     </section>
   </div>
 </Layout>
-
-<script>
-  for (const select of document.querySelectorAll("select[data-autosubmit]")) {
-    select.addEventListener("change", () =>
-      select.closest("form")?.requestSubmit()
-    )
-  }
-</script>

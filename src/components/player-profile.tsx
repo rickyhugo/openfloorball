@@ -9,6 +9,13 @@ import {
 } from "@/components/ui/table"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 
 type PlayerRow = {
@@ -138,38 +145,35 @@ function FilterSelect({
   label,
   value,
   onChange,
-  children,
+  options,
 }: {
   label: string
   value: string
   onChange: (value: string) => void
-  children: React.ReactNode
+  options: Array<{ value: string; label: string }>
 }) {
   return (
     <label className="flex w-full flex-col gap-1 text-xs text-muted-foreground sm:w-64">
       <span className="font-medium tracking-wider uppercase">{label}</span>
-      <span className="relative block">
-        <select
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          className="h-9 w-full appearance-none border bg-background pr-9 pl-3 text-sm text-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50"
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger
+          aria-label={label}
+          className="h-9 w-full rounded-none border bg-background px-3 text-sm"
         >
-          {children}
-        </select>
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 16 16"
-          fill="none"
-          className="pointer-events-none absolute top-1/2 right-3 size-3.5 -translate-y-1/2 text-muted-foreground"
-        >
-          <path
-            d="m4 6 4 4 4-4"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="square"
-          />
-        </svg>
-      </span>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent className="rounded-none">
+          {options.map((option) => (
+            <SelectItem
+              key={option.value}
+              value={option.value}
+              className="text-sm"
+            >
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </label>
   )
 }
@@ -853,22 +857,27 @@ export function PlayerProfile({
         </div>
 
         <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-          <FilterSelect label="Säsong" value={season} onChange={changeSeason}>
-            <option value={ALL}>Alla säsonger</option>
-            {seasons.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </FilterSelect>
-          <FilterSelect label="Serie" value={league} onChange={changeLeague}>
-            <option value={ALL}>Alla serier</option>
-            {seasonLeagues.map((item) => (
-              <option key={item.key} value={item.key}>
-                {item.label}
-              </option>
-            ))}
-          </FilterSelect>
+          <FilterSelect
+            label="Säsong"
+            value={season}
+            onChange={changeSeason}
+            options={[
+              { value: ALL, label: "Alla säsonger" },
+              ...seasons.map((item) => ({ value: item, label: item })),
+            ]}
+          />
+          <FilterSelect
+            label="Serie"
+            value={league}
+            onChange={changeLeague}
+            options={[
+              { value: ALL, label: "Alla serier" },
+              ...seasonLeagues.map((item) => ({
+                value: item.key,
+                label: item.label,
+              })),
+            ]}
+          />
         </div>
 
         {skaterRows.length > 0 ? (
