@@ -111,9 +111,11 @@ export async function getCompetition(externalId: string, seasonLabel?: string) {
       logoUrl: competition.logoUrl,
       source: competition.source,
       countryId: competition.countryId,
+      countryName: country.name,
       regionName: competition.regionName,
     })
     .from(competition)
+    .innerJoin(country, eq(country.id, competition.countryId))
     .where(eq(competition.externalId, externalId))
     .limit(1)
 
@@ -292,6 +294,7 @@ export async function getTeam(
       categoryName: competition.categoryName,
       source: competition.source,
       countryId: competition.countryId,
+      countryName: country.name,
       seasonId: season.id,
       seasonLabel: season.label,
     })
@@ -299,6 +302,7 @@ export async function getTeam(
     .innerJoin(club, eq(club.id, teamSeason.clubId))
     .innerJoin(season, eq(season.id, teamSeason.seasonId))
     .innerJoin(competition, eq(competition.id, season.competitionId))
+    .innerJoin(country, eq(country.id, competition.countryId))
     .where(
       and(
         eq(competition.externalId, competitionExternalId),
@@ -511,6 +515,8 @@ export async function getPlayer(externalId: string) {
     .select({
       competitionName: competition.name,
       competitionExternalId: competition.externalId,
+      countryId: country.id,
+      countryName: country.name,
       categoryName: competition.categoryName,
       seasonLabel: season.label,
       clubName: club.name,
@@ -534,6 +540,7 @@ export async function getPlayer(externalId: string) {
     .innerJoin(club, eq(club.id, teamSeason.clubId))
     .innerJoin(season, eq(season.id, rosterEntry.seasonId))
     .innerJoin(competition, eq(competition.id, season.competitionId))
+    .innerJoin(country, eq(country.id, competition.countryId))
     .leftJoin(
       playerCompetitionStat,
       and(

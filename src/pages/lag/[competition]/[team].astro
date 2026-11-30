@@ -205,11 +205,13 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
   <div class="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 lg:px-8 lg:py-16">
     <PageHeader
       eyebrow={[
-        { href: "/serier", label: "Alla serier" },
+        { href: "/", label: "Start" },
+        { href: `/land/${data.countryId}`, label: data.countryName },
         {
           href: `/serie/${data.competitionExternalId}`,
           label: data.competitionName,
         },
+        { label: data.clubName },
       ]}
       title={data.clubName}
       description={`${data.competitionName} · ${data.seasonLabel}${

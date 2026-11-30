@@ -1,6 +1,7 @@
 ---
 import Layout from "@/layouts/main.astro"
 import { PlayerProfile } from "@/components/player-profile"
+import { Breadcrumbs, type Crumb } from "@/components/breadcrumbs"
 import { getPlayer } from "@/lib/db/queries"
 
 export const prerender = false
@@ -13,8 +14,25 @@ if (!data) return Astro.redirect("/")
 
 const { person, rows } = data
 const latest = rows[0]
-const crumb =
-  "underline decoration-border underline-offset-4 hover:text-foreground"
+const crumbs: Crumb[] = latest
+  ? [
+      { href: "/", label: "Start" },
+      { href: `/land/${latest.countryId}`, label: latest.countryName },
+      {
+        href: `/serie/${latest.competitionExternalId}`,
+        label: latest.competitionName,
+      },
+      {
+        href: `/lag/${latest.competitionExternalId}/${latest.teamExternalId}`,
+        label: latest.clubName,
+      },
+      { label: person.name },
+    ]
+  : [
+      { href: "/", label: "Start" },
+      { href: "/spelare", label: "Spelare" },
+      { label: person.name },
+    ]
 ---
 
 <Layout
@@ -22,19 +40,9 @@ const crumb =
   description={`Statistik och karriär för ${person.name}.`}
 >
   <div class="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
-    <nav class="mb-5 text-xs tracking-wider text-muted-foreground uppercase">
-      <a href="/serier" class={crumb}>
-        Alla serier
-      </a>
-      {latest ? (
-        <>
-          <span class="mx-2">/</span>
-          <a href={`/serie/${latest.competitionExternalId}`} class={crumb}>
-            {latest.competitionName}
-          </a>
-        </>
-      ) : null}
-    </nav>
+    <div class="mb-5">
+      <Breadcrumbs items={crumbs} />
+    </div>
 
     <PlayerProfile person={person} rows={rows} client:load />
   </div>

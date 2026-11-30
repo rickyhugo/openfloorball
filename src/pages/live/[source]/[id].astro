@@ -27,15 +27,21 @@ const title = `${match.home.name} - ${match.away.name}`
   <div class="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
     <PageHeader
       eyebrow={[
+        { href: "/", label: "Start" },
         { href: "/live", label: "Live" },
-        { label: LIVE_SOURCE_COUNTRY[source] },
-        match.competitionHref
-          ? {
-              href: match.competitionHref,
-              label: match.competition,
-              external: true,
-            }
-          : { label: match.competition },
+        {
+          href: `/land/${source.toUpperCase()}`,
+          label: LIVE_SOURCE_COUNTRY[source],
+        },
+        match.competitionHref?.startsWith("/")
+          ? { href: match.competitionHref, label: match.competition }
+          : match.competitionHref?.startsWith("http")
+            ? {
+                href: match.competitionHref,
+                label: match.competition,
+                external: true,
+              }
+            : { label: match.competition },
       ]}
       title={`${match.home.name} – ${match.away.name}`}
       description={[match.competition, match.round, match.venue]
