@@ -1,12 +1,14 @@
 import * as React from "react"
 import {
   Broadcast,
+  ChartBar,
   GithubLogo,
   House,
   Monitor,
   Moon,
   Rows,
   Sun,
+  Users,
 } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import { Logo } from "@/components/logo"
@@ -105,6 +107,8 @@ const SECTION_ICONS: Record<string, React.ElementType> = {
   Start: House,
   Live: Broadcast,
   "Alla serier": Rows,
+  Statistik: ChartBar,
+  Spelare: Users,
 }
 
 function isItemActive(location: string, href: string) {

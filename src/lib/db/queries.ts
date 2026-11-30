@@ -393,3 +393,135 @@ export async function listCountries(label: string) {
     .groupBy(country.id, country.name)
     .orderBy(asc(country.name))
 }
+
+export type StatRow = {
+  playerName: string
+  playerExternalId: string
+  position: string | null
+  clubName: string
+  competitionName: string
+  competitionExternalId: string
+  teamExternalId: string
+  countryId: string
+  countryName: string
+  matches: number
+  goals: number
+  assists: number
+  points: number
+  penaltyMinutes: number
+}
+
+export async function getStatistics({
+  countryId,
+  competitionExternalId,
+  limit = 50,
+}: {
+  countryId?: string
+  competitionExternalId?: string
+  limit?: number
+} = {}): Promise<StatRow[]> {
+  const db = getDb()
+  const rows = await db
+    .select({
+      playerName: player.name,
+      playerExternalId: player.externalId,
+      position: player.position,
+      clubName: club.name,
+      competitionName: competition.name,
+      competitionExternalId: competition.externalId,
+      teamExternalId: teamSeason.externalId,
+      countryId: country.id,
+      countryName: country.name,
+      matches: playerCompetitionStat.matches,
+      goals: playerCompetitionStat.goals,
+      assists: playerCompetitionStat.assists,
+      points: playerCompetitionStat.points,
+      penaltyMinutes: playerCompetitionStat.penaltyMinutes,
+    })
+    .from(playerCompetitionStat)
+    .innerJoin(player, eq(player.id, playerCompetitionStat.playerId))
+    .innerJoin(
+      teamSeason,
+      eq(teamSeason.id, playerCompetitionStat.teamSeasonId)
+    )
+    .innerJoin(club, eq(club.id, teamSeason.clubId))
+    .innerJoin(season, eq(season.id, playerCompetitionStat.seasonId))
+    .innerJoin(competition, eq(competition.id, season.competitionId))
+    .innerJoin(country, eq(country.id, competition.countryId))
+    .where(
+      and(
+        eq(season.label, sql`(select max(label) from season)`),
+        countryId ? eq(country.id, countryId) : undefined,
+        competitionExternalId
+          ? eq(competition.externalId, competitionExternalId)
+          : undefined
+      )
+    )
+    .orderBy(desc(playerCompetitionStat.points))
+    .limit(limit)
+  return rows
+}
+
+export type PlayerIndexRow = {
+  playerName: string
+  playerExternalId: string
+  position: string | null
+  clubName: string
+  competitionName: string
+  competitionExternalId: string
+  countryId: string
+  countryName: string
+}
+
+export async function listPlayers({
+  q,
+  countryId,
+  limit = 60,
+  offset = 0,
+}: {
+  q?: string
+  countryId?: string
+  limit?: number
+  offset?: number
+} = {}) {
+  const db = getDb()
+  const rows = await db
+    .select({
+      playerName: player.name,
+      playerExternalId: player.externalId,
+      position: player.position,
+      clubName: club.name,
+      competitionName: competition.name,
+      competitionExternalId: competition.externalId,
+      countryId: country.id,
+      countryName: country.name,
+    })
+    .from(playerCompetitionStat)
+    .innerJoin(player, eq(player.id, playerCompetitionStat.playerId))
+    .innerJoin(
+      teamSeason,
+      eq(teamSeason.id, playerCompetitionStat.teamSeasonId)
+    )
+    .innerJoin(club, eq(club.id, teamSeason.clubId))
+    .innerJoin(season, eq(season.id, playerCompetitionStat.seasonId))
+    .innerJoin(competition, eq(competition.id, season.competitionId))
+    .innerJoin(country, eq(country.id, competition.countryId))
+    .where(
+      and(
+        eq(season.label, sql`(select max(label) from season)`),
+        countryId ? eq(country.id, countryId) : undefined,
+        q
+          ? sql`unaccent(lower(${player.name})) like unaccent(lower(${"%" + q + "%"}))`
+          : undefined
+      )
+    )
+    .orderBy(asc(player.name))
+    .limit(limit)
+    .offset(offset)
+  return rows.filter(
+    (row, index, all) =>
+      all.findIndex(
+        (other) => other.playerExternalId === row.playerExternalId
+      ) === index
+  )
+}
