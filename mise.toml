@@ -29,6 +29,9 @@ run = "doppler run -- drizzle-kit migrate"
 [tasks."ingest:collect"]
 run = "tsx ingest/collect.ts"
 
+[tasks."ingest:collect-api"]
+run = "tsx ingest/collect-api.ts"
+
 [tasks."ingest:load"]
 run = "doppler run -- tsx ingest/load.ts"
 

@@ -5,7 +5,6 @@ import {
   MONTHS,
   normalizeSpacedName,
   number,
-  seasonYear,
   type ExternalGame,
   type ExternalPlayer,
   type ExternalStanding,
@@ -18,8 +17,34 @@ import {
 // carries the player table (G/A/P/PIM).
 
 const FBC = "https://stats.floorballconnect.com"
-const SEASON = { ss: "26-27", label: "2026/27" }
 const TIME_ZONE = "Europe/Stockholm"
+
+type Season = {
+  ss: string
+  label: string
+  // First calendar year of the season (Jul-Dec).
+  startYear: number
+  // Category prefixes with a regular-season page for this season.
+  categories: string[]
+}
+
+// FloorballConnect also archives 2022/23-2024/25 for Germany, but those are
+// season-summary pages without game or player tables. The current format
+// starts at 2025/26; CZ/SK/LV have nothing earlier.
+const SEASONS: Season[] = [
+  {
+    ss: "25-26",
+    label: "2025/26",
+    startYear: 2025,
+    categories: ["cz", "sk", "lv", "de"],
+  },
+  {
+    ss: "26-27",
+    label: "2026/27",
+    startYear: 2026,
+    categories: ["cz", "czw", "sk", "skw", "lv", "lvw", "de", "dew"],
+  },
+]
 const HEADERS = {
   "user-agent":
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
@@ -85,12 +110,12 @@ const CATEGORIES: Category[] = [
   },
 ]
 
-function categorySlug(cc: string) {
-  return `${cc === "de" ? "" : `${cc}-`}${SEASON.ss}-regular-season`
+function categorySlug(cc: string, season: Season) {
+  return `${cc === "de" ? "" : `${cc}-`}${season.ss}-regular-season`
 }
 
-function categoryUrl(cc: string) {
-  return `${FBC}/category/${categorySlug(cc)}.html`
+function categoryUrl(cc: string, season: Season) {
+  return `${FBC}/category/${categorySlug(cc, season)}.html`
 }
 
 function playersUrl(category: string) {
@@ -99,13 +124,13 @@ function playersUrl(category: string) {
 
 // Game dates render as "Sun 22 Nov" without a year. A European floorball
 // season runs Jul-Dec (first year) and Jan-Jun (second year).
-function fbcDateKey(value: string) {
+function fbcDateKey(value: string, startYear: number) {
   const match = value.match(/(\d{1,2})\s+([A-Z][a-z]{2})/)
   if (!match) return null
   const day = Number(match[1])
   const month = MONTHS[match[2]]
   if (month === undefined) return null
-  const year = seasonYear(month)
+  const year = month >= 7 ? startYear : startYear + 1
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
 }
 
@@ -226,8 +251,13 @@ export function fcPenaltyMinutes(
   return usable.length === 1 ? usable[0].pim : null
 }
 
-async function fetchCategory(category: Category): Promise<FbcCategory> {
-  const response = await fetch(categoryUrl(category.cc), { headers: HEADERS })
+async function fetchCategory(
+  category: Category,
+  season: Season
+): Promise<FbcCategory> {
+  const response = await fetch(categoryUrl(category.cc, season), {
+    headers: HEADERS,
+  })
   if (!response.ok) throw new Error(`category failed: ${response.status}`)
   const $ = load(await response.text())
 
@@ -310,7 +340,8 @@ async function fetchCategory(category: Category): Promise<FbcCategory> {
     const finished = /Final/.test(statusText)
     const time = statusText.match(/^(\d{1,2}:\d{2})$/)?.[1] ?? "00:00"
     const dateKey = fbcDateKey(
-      anchor.find(".fs-match__meta span").first().text().trim()
+      anchor.find(".fs-match__meta span").first().text().trim(),
+      season.startYear
     )
     if (!dateKey) return
     seen.add(id)
@@ -344,9 +375,10 @@ async function fetchCategory(category: Category): Promise<FbcCategory> {
 
 async function fetchPlayers(
   category: Category,
+  season: Season,
   teamIds: Map<string, string>
 ): Promise<ExternalPlayer[]> {
-  const response = await fetch(playersUrl(categorySlug(category.cc)), {
+  const response = await fetch(playersUrl(categorySlug(category.cc, season)), {
     headers: HEADERS,
   })
   if (!response.ok) throw new Error(`players failed: ${response.status}`)
@@ -375,24 +407,38 @@ async function fetchPlayers(
   return players
 }
 
-async function loadCategory(category: Category) {
+type LoadedCounts = {
+  competitions: number
+  teams: number
+  games: number
+  players: number
+}
+
+async function loadCategory(
+  category: Category,
+  season: Season
+): Promise<LoadedCounts | null> {
   let parsed: FbcCategory
   try {
-    parsed = await fetchCategory(category)
+    parsed = await fetchCategory(category, season)
   } catch (error) {
-    console.error(`[fc] ${category.cc}: skipped (${String(error)})`)
-    return
+    console.error(
+      `[fc] ${season.label} ${category.cc}: skipped (${String(error)})`
+    )
+    return null
   }
   if (parsed.standings.length === 0) {
-    console.error(`[fc] ${category.cc}: skipped (no standings)`)
-    return
+    console.error(`[fc] ${season.label} ${category.cc}: skipped (no standings)`)
+    return null
   }
 
   let players: ExternalPlayer[] = []
   try {
-    players = await fetchPlayers(category, parsed.teamIds)
+    players = await fetchPlayers(category, season, parsed.teamIds)
   } catch (error) {
-    console.error(`[fc] ${category.cc}: no player stats (${String(error)})`)
+    console.error(
+      `[fc] ${season.label} ${category.cc}: no player stats (${String(error)})`
+    )
   }
 
   const games: ExternalGame[] = parsed.games.map((match) => ({
@@ -411,25 +457,82 @@ async function loadCategory(category: Category) {
     source: "fc",
     country: category.country,
     competition: {
-      externalId: categorySlug(category.cc),
+      externalId: categorySlug(category.cc, season),
       name: category.name,
       gender: category.gender,
     },
-    seasonLabel: SEASON.label,
+    seasonLabel: season.label,
     teams: parsed.teams,
     standings: parsed.standings,
     games,
     players,
   })
   console.log(
-    `[fc] ${category.cc}: ${result.teams} teams, ${result.standings} standings, ${result.games} games, ${result.players} players`
+    `[fc] ${season.label} ${category.cc}: ${result.teams} teams, ${result.standings} standings, ${result.games} games, ${result.players} players`
   )
+  return {
+    competitions: 1,
+    teams: result.teams,
+    games: result.games,
+    players: result.players,
+  }
+}
+
+// A dropped connection from the static site or Neon should not abort the
+// whole run. Every write is an upsert, so reloading a category is safe.
+async function loadWithRetry(category: Category, season: Season) {
+  let lastError: unknown
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await loadCategory(category, season)
+    } catch (error) {
+      lastError = error
+      console.warn(
+        `[fc] ${season.label} ${category.cc}: retry ${attempt} (${String(error)})`
+      )
+      await new Promise((resolve) => setTimeout(resolve, 1000 * attempt))
+    }
+  }
+  throw lastError
 }
 
 async function main() {
-  for (const category of CATEGORIES) {
-    await loadCategory(category)
+  let total: LoadedCounts = {
+    competitions: 0,
+    teams: 0,
+    games: 0,
+    players: 0,
   }
+  for (const season of SEASONS) {
+    const counts: LoadedCounts = {
+      competitions: 0,
+      teams: 0,
+      games: 0,
+      players: 0,
+    }
+    for (const cc of season.categories) {
+      const category = CATEGORIES.find((entry) => entry.cc === cc)
+      if (!category) throw new Error(`unknown category: ${cc}`)
+      const loaded = await loadWithRetry(category, season)
+      if (!loaded) continue
+      counts.competitions += loaded.competitions
+      counts.teams += loaded.teams
+      counts.games += loaded.games
+      counts.players += loaded.players
+    }
+    console.log(
+      `[fc] ${season.label}: ${counts.competitions} competitions, ${counts.teams} teams, ${counts.games} games, ${counts.players} players`
+    )
+    total = {
+      competitions: total.competitions + counts.competitions,
+      teams: total.teams + counts.teams,
+      games: total.games + counts.games,
+      players: total.players + counts.players,
+    }
+  }
+  console.log(
+    `[fc] total: ${total.competitions} competitions, ${total.teams} teams, ${total.games} games, ${total.players} players`
+  )
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
