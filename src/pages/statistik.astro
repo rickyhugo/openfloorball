@@ -149,55 +149,91 @@ const linkButton =
       title="Statistik"
     />
 
-    <section class="mt-6 flex flex-wrap items-center gap-2">
-      <div
-        class="inline-flex h-8 items-center overflow-hidden border"
-        aria-label="Statistiktyp"
-      >
-        {METRIC_KEYS.map((key, index) => (
-          <a
-            href={metricHref(key)}
-            class:list={[
-              tab,
-              index > 0 && "border-l",
-              metric === key ? tabActive : tabIdle,
-            ]}
-            aria-current={metric === key ? "page" : undefined}
+    <section class="mt-6 border">
+      <div class="flex flex-col gap-4 p-4">
+        <div class="flex items-baseline justify-between gap-3">
+          <h2 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+            Filtrera
+          </h2>
+          {land || competitionParam || seasonLabel !== seasons[0] ? (
+            <a
+              href="/statistik"
+              class="text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
+            >
+              Rensa alla
+            </a>
+          ) : null}
+        </div>
+        <div class="flex min-w-0 flex-col gap-1">
+          <span class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+            Statistik
+          </span>
+          <div
+            class="inline-flex h-8 w-fit max-w-full items-center overflow-x-auto border"
+            aria-label="Statistiktyp"
           >
-            {METRICS[key].label}
-          </a>
-        ))}
+            {METRIC_KEYS.map((key, index) => (
+              <a
+                href={metricHref(key)}
+                class:list={[
+                  tab,
+                  index > 0 && "border-l",
+                  metric === key ? tabActive : tabIdle,
+                ]}
+                aria-current={metric === key ? "page" : undefined}
+              >
+                {METRICS[key].label}
+              </a>
+            ))}
+          </div>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-[10rem_12rem_minmax(0,1fr)] lg:items-end">
+          <div class="flex min-w-0 flex-col gap-1">
+            <span class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+              Säsong
+            </span>
+            <FilterSelect
+              label="Säsong"
+              param="season"
+              value={seasonLabel}
+              options={seasonOptions}
+              params={currentParams}
+              basePath="/statistik"
+              clear={["competition"]}
+              client:load
+            />
+          </div>
+          <div class="flex min-w-0 flex-col gap-1">
+            <span class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+              Land
+            </span>
+            <FilterSelect
+              label="Land"
+              param="land"
+              value={land}
+              options={countryOptions}
+              params={currentParams}
+              basePath="/statistik"
+              clear={["competition"]}
+              client:load
+            />
+          </div>
+          <div class="flex min-w-0 flex-col gap-1">
+            <span class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+              Serie
+            </span>
+            <FilterCombobox
+              label="Serie"
+              param="competition"
+              value={competitionParam}
+              options={competitionOptions}
+              params={currentParams}
+              basePath="/statistik"
+              client:load
+            />
+          </div>
+        </div>
       </div>
-
-      <FilterSelect
-        label="Säsong"
-        param="season"
-        value={seasonLabel}
-        options={seasonOptions}
-        params={currentParams}
-        basePath="/statistik"
-        clear={["competition"]}
-        client:load
-      />
-      <FilterSelect
-        label="Land"
-        param="land"
-        value={land}
-        options={countryOptions}
-        params={currentParams}
-        basePath="/statistik"
-        clear={["competition"]}
-        client:load
-      />
-      <FilterCombobox
-        label="Serie"
-        param="competition"
-        value={competitionParam}
-        options={competitionOptions}
-        params={currentParams}
-        basePath="/statistik"
-        client:load
-      />
     </section>
 
     <section class="mt-8">
