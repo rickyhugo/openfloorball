@@ -7,7 +7,7 @@ import { defineConfig } from "astro/config"
 export default defineConfig({
   output: "server",
   adapter: node({ mode: "standalone" }),
-  prefetch: true,
+  prefetch: { prefetchAll: true, defaultStrategy: "hover" },
   vite: {
     plugins: [tailwindcss()],
   },

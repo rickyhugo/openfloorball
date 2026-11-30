@@ -100,7 +100,7 @@ export async function fillIbisPositions<
 
   await Promise.race([
     fill().catch(() => undefined),
-    new Promise((resolve) => setTimeout(resolve, 6_000)),
+    new Promise((resolve) => setTimeout(resolve, 2_000)),
   ])
 
   return entries.map((entry) => {
