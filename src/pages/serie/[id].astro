@@ -25,6 +25,7 @@ if (!data) return Astro.redirect("/")
 const standingRows = data.standings.map((row) => ({
   position: row.position,
   teamId: row.teamId,
+  teamExternalId: row.teamExternalId,
   teamName: row.teamName,
   teamHref: `/lag/${id}/${row.teamExternalId}`,
   played: row.played,
@@ -47,6 +48,20 @@ const dateFormat = new Intl.DateTimeFormat("sv-SE", {
 })
 const formatDate = (value: Date | null) =>
   value ? dateFormat.format(value) : "Tid ej satt"
+const nextRoundDateFormat = new Intl.DateTimeFormat("sv-SE", {
+  day: "numeric",
+  month: "short",
+  timeZone: "Europe/Stockholm",
+})
+const nextRoundTimeFormat = new Intl.DateTimeFormat("sv-SE", {
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Stockholm",
+})
+const nextRoundMeta = (game: (typeof data.games)[number]) =>
+  [game.startsAt ? nextRoundTimeFormat.format(game.startsAt) : null, game.venue]
+    .filter(Boolean)
+    .join(" · ")
 const suffixes: Record<string, string> = {
   overtime: " e.förl.",
   shootout: " str.",
@@ -105,6 +120,122 @@ const goalieHas = {
   cleanSheets: data.goalies.some((row) => row.cleanSheets !== null),
   savePercentage: data.goalies.some((row) => row.savePercentage !== null),
 }
+
+type FormResult = {
+  kind: "win" | "draw" | "loss"
+  opponent: string
+  goalsFor: number
+  goalsAgainst: number
+  decidedBy: string | null
+}
+const resultLabels = {
+  win: "Vinst",
+  draw: "Oavgjord",
+  loss: "Förlust",
+} as const
+const resultLetters = { win: "V", draw: "O", loss: "F" } as const
+const resultClasses = {
+  win: "bg-foreground",
+  draw: "border border-foreground bg-transparent",
+  loss: "bg-muted-foreground/25",
+} as const
+const decisionSuffix = (decidedBy: string | null) =>
+  suffixes[decidedBy ?? ""] ?? ""
+
+const resultFor = (
+  game: (typeof data.games)[number],
+  teamExternalId: string
+): FormResult | null => {
+  if (game.homeScore === null || game.awayScore === null) return null
+  const isHome = game.homeTeamExternalId === teamExternalId
+  if (!isHome && game.awayTeamExternalId !== teamExternalId) return null
+  const goalsFor = isHome ? game.homeScore : game.awayScore
+  const goalsAgainst = isHome ? game.awayScore : game.homeScore
+  return {
+    kind:
+      goalsFor > goalsAgainst
+        ? "win"
+        : goalsFor < goalsAgainst
+          ? "loss"
+          : "draw",
+    opponent: isHome ? game.awayName : game.homeName,
+    goalsFor,
+    goalsAgainst,
+    decidedBy: game.decidedBy,
+  }
+}
+const formFor = (teamExternalId: string) =>
+  finished
+    .filter(
+      (game) =>
+        game.homeTeamExternalId === teamExternalId ||
+        game.awayTeamExternalId === teamExternalId
+    )
+    .slice(-5)
+    .map((game) => resultFor(game, teamExternalId))
+    .filter((result): result is FormResult => result !== null)
+const formTeams = standingRows.slice(0, 5).map((team) => ({
+  ...team,
+  form: formFor(team.teamExternalId),
+}))
+
+const scoredGames = finished.filter(
+  (game) => game.homeScore !== null && game.awayScore !== null
+)
+const totalGoals = scoredGames.reduce(
+  (total, game) => total + (game.homeScore ?? 0) + (game.awayScore ?? 0),
+  0
+)
+const goalsPerGame =
+  scoredGames.length > 0 ? totalGoals / scoredGames.length : null
+const goalsPerGameLabel =
+  goalsPerGame === null ? "–" : goalsPerGame.toFixed(1).replace(".", ",")
+const finishedRounds = new Set(
+  finished
+    .map((game) => game.round)
+    .filter((round): round is string => Boolean(round))
+).size
+const playedRounds =
+  finishedRounds || Math.max(0, ...standingRows.map((team) => team.played))
+const headerStats = [
+  { label: "Lag", value: standingRows.length },
+  { label: "Omgångar", value: playedRounds },
+  { label: "Mål", value: totalGoals },
+  { label: "Mål/match", value: goalsPerGameLabel },
+]
+const pointsLeader = ranked("points", "goals")[0]
+const topLeaders = [
+  {
+    label: "Skytteliga",
+    metric: "goals",
+    unit: "mål",
+    player: ranked("goals", "points")[0],
+  },
+  {
+    label: "Assistliga",
+    metric: "assists",
+    unit: "assist",
+    player: ranked("assists", "points")[0],
+  },
+  {
+    label: "Poängliga",
+    metric: "points",
+    unit: "poäng",
+    player: ranked("points", "goals")[0],
+  },
+] as const
+const nextRoundLabel =
+  data.games.find((game) => game.status === "scheduled" && game.round)?.round ??
+  null
+const nextRound = nextRoundLabel
+  ? {
+      label: nextRoundLabel,
+      games: data.games.filter(
+        (game) => game.status === "scheduled" && game.round === nextRoundLabel
+      ),
+    }
+  : null
+
 const th = "tracking-wider uppercase"
 const thRight = "text-right tracking-wider uppercase"
 const thSm = "hidden tracking-wider uppercase sm:table-cell"
@@ -129,14 +260,215 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
       description={`${data.name} · ${data.seasonLabel} · ${standingRows.length} lag · Källa: ${sourceUrl}`}
     />
 
-    <StandingTable
-      competition={data.name}
-      season={data.seasonLabel}
-      source={sourceUrl}
-      updatedLabel={`${standingRows.length} lag`}
-      rows={standingRows}
-      client:visible
-    />
+    <dl
+      class:list={[
+        "mt-6 grid grid-cols-2 gap-2",
+        pointsLeader ? "sm:grid-cols-6" : "sm:grid-cols-4",
+      ]}
+    >
+      {headerStats.map((stat) => (
+        <div class="border p-3">
+          <dt class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+            {stat.label}
+          </dt>
+          <dd class="mt-1 font-heading text-2xl font-semibold tabular-nums">
+            {stat.value}
+          </dd>
+        </div>
+      ))}
+      {pointsLeader ? (
+        <div class="col-span-2 border p-3 sm:col-span-2">
+          <dt class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+            Poängligan
+          </dt>
+          <dd class="mt-1 flex min-w-0 items-baseline justify-between gap-2">
+            <a
+              href={`/spelare/${pointsLeader.playerExternalId}`}
+              class="min-w-0 truncate text-sm font-medium hover:underline"
+              title={pointsLeader.playerName}
+            >
+              {pointsLeader.playerName}
+            </a>
+            <span class="shrink-0 font-heading text-2xl font-semibold tabular-nums">
+              {pointsLeader.points}
+            </span>
+          </dd>
+        </div>
+      ) : null}
+    </dl>
+
+    {formTeams.some((team) => team.form.length > 0) ? (
+      <section class="mt-10">
+        <div class="flex items-baseline justify-between gap-4">
+          <h2 class="font-heading text-lg font-semibold">Form</h2>
+          <span class="text-xs text-muted-foreground">Senaste 5 matcher</span>
+        </div>
+        <div class="mt-3 border-y">
+          <Table className="table-fixed text-sm">
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className={`${thRight} w-10`}>#</TableHead>
+                <TableHead className={th}>Lag</TableHead>
+                <TableHead className={`${thRight} w-24`}>Form</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {formTeams.map((team) => (
+                <TableRow>
+                  <TableCell className="py-2 text-right text-xs text-muted-foreground tabular-nums">
+                    {team.position}
+                  </TableCell>
+                  <TableCell className="py-2">
+                    <a
+                      href={team.teamHref}
+                      class="block truncate font-medium hover:underline"
+                      title={team.teamName}
+                    >
+                      {team.teamName}
+                    </a>
+                  </TableCell>
+                  <TableCell className="py-2">
+                    <div
+                      class="flex items-center justify-end gap-1.5"
+                      aria-hidden="true"
+                    >
+                      {team.form.map((result) => (
+                        <span
+                          class:list={[
+                            "size-2 shrink-0",
+                            resultClasses[result.kind],
+                          ]}
+                          title={`${resultLabels[result.kind]} ${result.goalsFor}-${result.goalsAgainst} mot ${result.opponent}${decisionSuffix(result.decidedBy)}`}
+                        />
+                      ))}
+                      {team.form.length === 0 ? (
+                        <span class="text-xs text-muted-foreground">–</span>
+                      ) : null}
+                    </div>
+                    <span class="sr-only">
+                      {team.form.length > 0
+                        ? `Senaste fem: ${team.form
+                            .map(
+                              (result) =>
+                                `${resultLetters[result.kind]} ${result.goalsFor}-${result.goalsAgainst} mot ${result.opponent}${decisionSuffix(result.decidedBy)}`
+                            )
+                            .join(", ")}`
+                        : "Inga spelade matcher"}
+                    </span>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+        <div class="mt-2 flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span class="flex items-center gap-1.5">
+            <span class="size-2 bg-foreground" aria-hidden="true"></span>
+            Vinst
+          </span>
+          <span class="flex items-center gap-1.5">
+            <span
+              class="size-2 border border-foreground bg-transparent"
+              aria-hidden="true"
+            ></span>
+            Oavgjord
+          </span>
+          <span class="flex items-center gap-1.5">
+            <span
+              class="size-2 bg-muted-foreground/25"
+              aria-hidden="true"
+            ></span>
+            Förlust
+          </span>
+        </div>
+      </section>
+    ) : null}
+
+    <div class="mt-6">
+      <StandingTable
+        competition={data.name}
+        season={data.seasonLabel}
+        source={sourceUrl}
+        updatedLabel={`${standingRows.length} lag`}
+        rows={standingRows}
+        client:visible
+      />
+    </div>
+
+    {data.leaders.length > 0 ? (
+      <section class="mt-10">
+        <h2 class="font-heading text-lg font-semibold">Toppspelare</h2>
+        <div class="mt-3 grid divide-y border-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          {topLeaders.map((entry) =>
+            entry.player ? (
+              <a
+                href={`/spelare/${entry.player.playerExternalId}`}
+                class="group flex min-w-0 items-center justify-between gap-3 px-3 py-3 transition-colors hover:bg-muted/40"
+              >
+                <span class="min-w-0">
+                  <span class="block text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+                    {entry.label}
+                  </span>
+                  <span class="mt-1 block truncate text-sm font-medium group-hover:underline">
+                    {entry.player.playerName}
+                  </span>
+                  <span class="mt-0.5 block truncate text-xs text-muted-foreground">
+                    {entry.player.clubName}
+                  </span>
+                </span>
+                <span class="shrink-0 text-right">
+                  <span class="block font-heading text-xl font-semibold tabular-nums">
+                    {entry.player[entry.metric]}
+                  </span>
+                  <span class="block text-[0.65rem] tracking-wider text-muted-foreground uppercase">
+                    {entry.unit}
+                  </span>
+                </span>
+              </a>
+            ) : null
+          )}
+        </div>
+      </section>
+    ) : null}
+
+    {nextRound ? (
+      <section class="mt-10">
+        <div class="flex items-baseline justify-between gap-4 border-b pb-2">
+          <h2 class="font-heading text-lg font-semibold">Nästa omgång</h2>
+          <span class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+            {nextRound.label}
+          </span>
+        </div>
+        <ul class="divide-y">
+          {nextRound.games.map((game) => (
+            <li class="grid grid-cols-[1fr_auto_1fr] items-baseline gap-3 px-1 py-2.5 text-sm">
+              <a
+                href={`/lag/${id}/${game.homeTeamExternalId}`}
+                class="truncate text-right hover:underline"
+              >
+                {game.homeName}
+              </a>
+              <span class="whitespace-nowrap text-xs text-muted-foreground">
+                {game.startsAt
+                  ? nextRoundDateFormat.format(game.startsAt)
+                  : "Tid ej satt"}
+              </span>
+              <a
+                href={`/lag/${id}/${game.awayTeamExternalId}`}
+                class="truncate hover:underline"
+              >
+                {game.awayName}
+              </a>
+              {nextRoundMeta(game) ? (
+                <span class="col-span-3 text-center text-xs text-muted-foreground">
+                  {nextRoundMeta(game)}
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null}
 
     {orderedRounds.length > 0 ? (
       <section class="mt-14">
@@ -281,6 +613,7 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
                 subtitle: row.clubName,
                 value: row[board.metric],
               }))}
+              client:visible
             />
           ))}
         </div>

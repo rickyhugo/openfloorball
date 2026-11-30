@@ -4,6 +4,7 @@ import {
   ChartBar,
   GithubLogo,
   House,
+  MagnifyingGlass,
   Monitor,
   Moon,
   Rows,
@@ -11,6 +12,7 @@ import {
   Users,
 } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import { CommandPalette } from "@/components/command-palette"
 import { Logo } from "@/components/logo"
 import { SearchBox } from "@/components/search-box"
 import {
@@ -26,6 +28,7 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
@@ -111,6 +114,37 @@ const SECTION_ICONS: Record<string, React.ElementType> = {
   Spelare: Users,
 }
 
+function SidebarSearchButton({ onOpen }: { onOpen: () => void }) {
+  const { isMobile, setOpenMobile } = useSidebar()
+
+  return (
+    <SidebarGroup className="pb-0">
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton
+            variant="outline"
+            size="sm"
+            aria-label="Öppna sökpalett"
+            aria-keyshortcuts="Meta+K Control+K"
+            title="Sök (⌘K)"
+            className="justify-start text-muted-foreground"
+            onClick={() => {
+              if (isMobile) setOpenMobile(false)
+              onOpen()
+            }}
+          >
+            <MagnifyingGlass />
+            <span className="flex-1">Sök</span>
+            <kbd className="pointer-events-none hidden border bg-muted px-1.5 py-0.5 font-sans text-[0.65rem] text-muted-foreground sm:inline-block [@media(pointer:coarse)]:hidden">
+              ⌘K
+            </kbd>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    </SidebarGroup>
+  )
+}
+
 function isItemActive(location: string, href: string) {
   const [path] = location.split("?")
   if (href === "/") return path === "/"
@@ -134,6 +168,32 @@ export function AppShell({
   children: React.ReactNode
 }) {
   const [liveCount, setLiveCount] = React.useState<number | null>(null)
+  const [paletteOpen, setPaletteOpen] = React.useState(false)
+
+  React.useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.repeat || event.isComposing) return
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.shiftKey ||
+        event.key.toLowerCase() !== "k"
+      ) {
+        return
+      }
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.closest("input, textarea, select") || target.isContentEditable)
+      ) {
+        return
+      }
+      event.preventDefault()
+      setPaletteOpen(true)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [])
 
   React.useEffect(() => {
     let cancelled = false
@@ -174,6 +234,7 @@ export function AppShell({
             </a>
           </SidebarHeader>
           <SidebarContent>
+            <SidebarSearchButton onOpen={() => setPaletteOpen(true)} />
             {nav.map((group) => (
               <SidebarGroup key={group.label}>
                 <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
@@ -233,9 +294,19 @@ export function AppShell({
                 aria-label="Visa eller dölj meny"
               />
               <div className="ml-auto flex min-w-0 items-center gap-2">
-                <div className="w-full max-w-sm min-w-0">
+                <div className="hidden w-full max-w-sm min-w-0 sm:block">
                   <SearchBox />
                 </div>
+                <button
+                  type="button"
+                  aria-label="Öppna sökpalett"
+                  aria-keyshortcuts="Meta+K Control+K"
+                  title="Sök"
+                  onClick={() => setPaletteOpen(true)}
+                  className="inline-flex size-9 shrink-0 items-center justify-center text-foreground transition-colors hover:bg-muted sm:hidden"
+                >
+                  <MagnifyingGlass size={18} />
+                </button>
                 <a
                   href="/"
                   aria-label="Till startsidan"
@@ -250,6 +321,7 @@ export function AppShell({
           </div>
         </SidebarInset>
       </SidebarProvider>
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </TooltipProvider>
   )
 }

@@ -1,7 +1,12 @@
 ---
 import Layout from "@/layouts/main.astro"
 import { getLanding } from "@/lib/landing"
-import { listCountries } from "@/lib/db/queries"
+import {
+  getStatistics,
+  listCompetitions,
+  listCountries,
+  type StatRow,
+} from "@/lib/db/queries"
 import {
   Card,
   CardAction,
@@ -14,17 +19,40 @@ import { Badge } from "@/components/ui/badge"
 import { PageHeader } from "@/components/page-header"
 import { LeaderboardCard } from "@/components/leaderboard-card"
 import { ScoreTicker } from "@/components/score-ticker"
+import { SectionNav } from "@/components/section-nav"
 import { getLiveMatches } from "@/lib/live"
 import { shortLeagueName } from "@/lib/league-name"
 
 export const prerender = false
 
-const data = await getLanding()
+const [data, competitionRows, live] = await Promise.all([
+  getLanding(),
+  listCompetitions(),
+  getLiveMatches().catch(() => null),
+])
 if (!data) return Astro.redirect("/serier")
 
-const countries = await listCountries(data.seasonLabel)
+const [countries, topScorers] = await Promise.all([
+  listCountries(data.seasonLabel),
+  (async () => {
+    const scorers = new Map<string, StatRow>()
+    await Promise.all(
+      data.boards.map(async (board) => {
+        if (!board.men) return
+        const [row] = await getStatistics({
+          countryId: board.countryId,
+          competitionExternalId: board.men.externalId,
+          metric: "points",
+          limit: 1,
+        })
+        if (row) scorers.set(board.countryId, row)
+      })
+    )
+    return scorers
+  })(),
+])
+
 const countryNames = countries.map(({ name }) => name).join(", ")
-const live = await getLiveMatches().catch(() => null)
 const dateFormat = new Intl.DateTimeFormat("sv-SE", {
   day: "numeric",
   month: "short",
@@ -48,12 +76,67 @@ const leaderboards = [
     metric: "penaltyMinutes",
   },
 ] as const
+const TOP_LEAGUES = [
+  { countryId: "SE", pattern: /SSL/i },
+  { countryId: "FI", pattern: /F-Liiga/i },
+  { countryId: "CH", pattern: /L-UPL/i },
+  { countryId: "CZ", pattern: /Extraliga/i },
+  { countryId: "SK", pattern: /Extraliga/i },
+  { countryId: "LV", pattern: /ELVI/i },
+  { countryId: "DE", pattern: /FBL/i },
+] as const
+const topLeagues = TOP_LEAGUES.flatMap(({ countryId, pattern }) => {
+  const competition = competitionRows
+    .filter(
+      (row) =>
+        row.seasonLabel === data.seasonLabel &&
+        row.gender === "men" &&
+        row.countryId === countryId &&
+        pattern.test(row.name)
+    )
+    .toSorted((a, b) => a.name.localeCompare(b.name, "sv"))[0]
+  return competition
+    ? [
+        {
+          href: `/serie/${competition.externalId}`,
+          label: shortLeagueName(competition.name),
+          title: competition.name,
+        },
+      ]
+    : []
+})
+const explore = [
+  {
+    href: "/statistik",
+    title: "Statistik",
+    description: "Skytteliga, assist och poäng i alla toppserier.",
+  },
+  {
+    href: "/spelare",
+    title: "Spelare",
+    description: "Sök spelare och se klubbar, säsonger och poäng.",
+  },
+  {
+    href: "/serier",
+    title: "Alla serier",
+    description: "Bläddra bland tabeller och serier per land.",
+  },
+]
+const sectionNav = [
+  ...(live && live.matches.length > 0 ? [{ id: "idag", label: "Idag" }] : []),
+  { id: "lander", label: "Länder" },
+  { id: "resultat", label: "Resultat" },
+  { id: "statistik", label: "Statistik" },
+  { id: "utforska", label: "Utforska" },
+]
 const actionLink =
   "inline-flex h-7 shrink-0 items-center border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
 const sectionHeader = "flex items-baseline justify-between gap-4"
 const sectionTitle = "font-heading text-2xl font-semibold"
 const sectionLink =
   "text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
+const chip =
+  "inline-flex h-8 max-w-44 shrink-0 items-center border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
 ---
 
 <Layout
@@ -73,8 +156,34 @@ const sectionLink =
       </a>
     </PageHeader>
 
+    <SectionNav client:load items={sectionNav} />
+
+    <nav
+      aria-label="Toppserier och länder"
+      class="-mx-4 mt-4 flex items-center gap-1.5 overflow-x-auto px-4 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0"
+    >
+      {topLeagues.map((league) => (
+        <a href={league.href} title={league.title} class={chip}>
+          <span class="truncate">{league.label}</span>
+        </a>
+      ))}
+      <span aria-hidden="true" class="mx-1 h-5 w-px shrink-0 bg-border" />
+      {countries.map((country) => (
+        <a
+          href={`/land/${country.id}`}
+          title={`Alla serier i ${country.name}`}
+          class={`${chip} text-muted-foreground hover:text-foreground`}
+        >
+          <span class="truncate">
+            <span class="sr-only">Alla serier i </span>
+            {country.name}
+          </span>
+        </a>
+      ))}
+    </nav>
+
     {live && live.matches.length > 0 ? (
-      <section class="mt-8">
+      <section id="idag" class="mt-8 scroll-mt-14 md:scroll-mt-0">
         <div class={sectionHeader}>
           <h2 class={sectionTitle}>Idag</h2>
           <a href="/live" class={sectionLink}>
@@ -87,7 +196,7 @@ const sectionLink =
       </section>
     ) : null}
 
-    <section class="mt-8">
+    <section id="lander" class="mt-8 scroll-mt-14 md:scroll-mt-0">
       <div class={sectionHeader}>
         <h2 class={sectionTitle}>Länder</h2>
         <a href="/serier" class={sectionLink}>
@@ -98,6 +207,7 @@ const sectionLink =
       <div class="mt-4 grid gap-4 lg:grid-cols-3">
         {countries.map((country) => {
           const board = boards.get(country.id)
+          const topScorer = topScorers.get(country.id)
           return (
             <Card className="min-w-0">
               <CardHeader>
@@ -149,6 +259,23 @@ const sectionLink =
                           </li>
                         ))}
                       </ol>
+                      {gender.key === "men" && topScorer ? (
+                        <div class="mt-2 flex min-h-8 min-w-0 items-center justify-between gap-2 border-t pt-2">
+                          <span class="shrink-0 text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+                            Poängetta
+                          </span>
+                          <a
+                            href={`/spelare/${topScorer.playerExternalId}`}
+                            title={`${topScorer.playerName} · ${topScorer.clubName}`}
+                            class="flex min-h-8 min-w-0 items-center justify-end gap-1 text-right text-xs hover:underline"
+                          >
+                            <span class="truncate">{topScorer.playerName}</span>
+                            <span class="shrink-0 font-semibold tabular-nums">
+                              {topScorer.points} p
+                            </span>
+                          </a>
+                        </div>
+                      ) : null}
                     </div>
                   )
                 })}
@@ -180,7 +307,7 @@ const sectionLink =
       </div>
     </section>
 
-    <section class="mt-10">
+    <section id="resultat" class="mt-10 scroll-mt-14 md:scroll-mt-0">
       <div class={sectionHeader}>
         <h2 class={sectionTitle}>Senaste resultat</h2>
         <a href="/serier" class={sectionLink}>
@@ -228,7 +355,7 @@ const sectionLink =
       </div>
     </section>
 
-    <section class="mt-10">
+    <section id="statistik" class="mt-10 scroll-mt-14 md:scroll-mt-0">
       <div class={sectionHeader}>
         <h2 class={sectionTitle}>Spelarstatistik</h2>
         <span class="text-xs text-muted-foreground">
@@ -245,7 +372,38 @@ const sectionLink =
               subtitle: `${leader.countryName} · ${shortLeagueName(leader.competitionName)}`,
               value: leader[board.metric],
             }))}
+            client:visible
           />
+        ))}
+      </div>
+    </section>
+
+    <section id="utforska" class="mt-10 scroll-mt-14 md:scroll-mt-0">
+      <div class={sectionHeader}>
+        <h2 class={sectionTitle}>Utforska</h2>
+        <span class="text-xs text-muted-foreground">Hela innebandyn</span>
+      </div>
+      <div class="mt-4 grid gap-2 sm:grid-cols-3">
+        {explore.map((item) => (
+          <a
+            href={item.href}
+            class="group flex min-h-20 min-w-0 items-center justify-between gap-4 border bg-card p-4 transition-colors hover:bg-muted/40"
+          >
+            <span class="min-w-0">
+              <span class="block font-heading text-sm font-semibold">
+                {item.title}
+              </span>
+              <span class="mt-1 block text-xs text-muted-foreground">
+                {item.description}
+              </span>
+            </span>
+            <span
+              aria-hidden="true"
+              class="shrink-0 text-lg text-muted-foreground transition-transform group-hover:translate-x-0.5"
+            >
+              →
+            </span>
+          </a>
         ))}
       </div>
     </section>

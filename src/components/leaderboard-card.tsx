@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import { PlayerPreviewLink } from "@/components/entity-preview"
 
 export type LeaderboardRow = {
   href: string
@@ -31,7 +32,7 @@ export function LeaderboardCard({
           <ul>
             {rows.map((row, index) => (
               <li key={`${row.href}-${index}`}>
-                <a
+                <PlayerPreviewLink
                   href={row.href}
                   className="flex min-w-0 items-baseline justify-between gap-3 px-4 py-2 text-sm transition-colors hover:bg-muted/40"
                 >
@@ -60,7 +61,7 @@ export function LeaderboardCard({
                   <span className="shrink-0 font-semibold tabular-nums">
                     {row.value}
                   </span>
-                </a>
+                </PlayerPreviewLink>
               </li>
             ))}
           </ul>

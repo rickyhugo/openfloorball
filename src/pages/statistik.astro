@@ -21,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { PlayerPreviewLink, TeamPreviewLink } from "@/components/entity-preview"
 
 export const prerender = false
 
@@ -218,12 +219,14 @@ const linkButton =
                   {index + 1}
                 </TableCell>
                 <TableCell className="max-w-32 px-2 sm:max-w-none">
-                  <a
+                  <PlayerPreviewLink
                     href={`/spelare/${row.playerExternalId}`}
-                    class="block truncate font-medium hover:underline"
+                    externalId={row.playerExternalId}
+                    className="block truncate font-medium hover:underline"
+                    client:visible
                   >
                     {row.playerName}
-                  </a>
+                  </PlayerPreviewLink>
                   {row.position ? (
                     <span class="hidden text-xs text-muted-foreground sm:block">
                       {row.position}
@@ -231,12 +234,15 @@ const linkButton =
                   ) : null}
                 </TableCell>
                 <TableCell className="hidden max-w-40 px-2 md:table-cell">
-                  <a
+                  <TeamPreviewLink
                     href={`/lag/${row.competitionExternalId}/${row.teamExternalId}`}
-                    class="block truncate hover:underline"
+                    competition={row.competitionExternalId}
+                    team={row.teamExternalId}
+                    className="block truncate hover:underline"
+                    client:visible
                   >
                     {row.clubName}
-                  </a>
+                  </TeamPreviewLink>
                 </TableCell>
                 <TableCell className="max-w-24 px-2 sm:max-w-40">
                   <a

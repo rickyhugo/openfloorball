@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react"
 import { goalDifference, type Standing } from "@/lib/domain"
+import { TeamPreviewLink } from "@/components/entity-preview"
 import { cn } from "@/lib/utils"
 import {
   Table,
@@ -256,9 +257,12 @@ export function StandingTable({
               </TableCell>
               <TableCell className="sticky left-10 z-10 max-w-40 truncate bg-background px-2 py-2.5 font-medium group-hover/row:bg-muted/50 sm:max-w-none">
                 {row.teamHref ? (
-                  <a href={row.teamHref} className="hover:underline">
+                  <TeamPreviewLink
+                    href={row.teamHref}
+                    className="hover:underline"
+                  >
                     {row.teamName}
-                  </a>
+                  </TeamPreviewLink>
                 ) : (
                   row.teamName
                 )}

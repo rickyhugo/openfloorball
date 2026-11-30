@@ -303,6 +303,86 @@ export async function getTeam(
   }
 }
 
+export async function getTeamPreview(
+  competitionExternalId: string,
+  teamExternalId: string
+) {
+  const db = getDb()
+  const [record] = await db
+    .select({
+      teamSeasonId: teamSeason.id,
+      seasonId: teamSeason.seasonId,
+      teamName: teamSeason.name,
+      teamExternalId: teamSeason.externalId,
+      clubName: club.name,
+      competitionExternalId: competition.externalId,
+      competitionName: competition.name,
+      seasonLabel: season.label,
+    })
+    .from(teamSeason)
+    .innerJoin(club, eq(club.id, teamSeason.clubId))
+    .innerJoin(season, eq(season.id, teamSeason.seasonId))
+    .innerJoin(competition, eq(competition.id, season.competitionId))
+    .where(
+      and(
+        eq(competition.externalId, competitionExternalId),
+        eq(teamSeason.externalId, teamExternalId)
+      )
+    )
+    .orderBy(desc(season.label))
+    .limit(1)
+
+  if (!record) return null
+
+  const [standing] = await db
+    .select({
+      position: teamSeasonStat.position,
+      points: teamSeasonStat.points,
+      played: teamSeasonStat.played,
+    })
+    .from(teamSeasonStat)
+    .where(
+      and(
+        eq(teamSeasonStat.seasonId, record.seasonId),
+        eq(teamSeasonStat.teamSeasonId, record.teamSeasonId)
+      )
+    )
+    .limit(1)
+
+  const games = await db
+    .select({
+      externalId: game.externalId,
+      startsAt: game.startsAt,
+      status: game.status,
+      homeScore: game.homeScore,
+      awayScore: game.awayScore,
+      venue: game.venue,
+      homeTeamSeasonId: game.homeTeamSeasonId,
+      homeName: homeClub.name,
+      awayName: awayClub.name,
+      homeTeamExternalId: homeTeam.externalId,
+      awayTeamExternalId: awayTeam.externalId,
+    })
+    .from(game)
+    .innerJoin(homeTeam, eq(homeTeam.id, game.homeTeamSeasonId))
+    .innerJoin(awayTeam, eq(awayTeam.id, game.awayTeamSeasonId))
+    .innerJoin(homeClub, eq(homeClub.id, homeTeam.clubId))
+    .innerJoin(awayClub, eq(awayClub.id, awayTeam.clubId))
+    .where(
+      and(
+        eq(game.seasonId, record.seasonId),
+        or(
+          eq(game.homeTeamSeasonId, record.teamSeasonId),
+          eq(game.awayTeamSeasonId, record.teamSeasonId)
+        ),
+        inArray(game.status, ["finished", "scheduled"])
+      )
+    )
+    .orderBy(asc(game.startsAt))
+
+  return { ...record, standing: standing ?? null, games }
+}
+
 export async function getPlayer(externalId: string) {
   const db = getDb()
   const [person] = await db

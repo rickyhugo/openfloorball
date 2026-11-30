@@ -2,6 +2,7 @@
 import Layout from "@/layouts/main.astro"
 import { PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
+import { PlayerPreviewLink } from "@/components/entity-preview"
 import { listCompetitions, listCountries, listPlayers } from "@/lib/db/queries"
 
 export const prerender = false
@@ -125,12 +126,14 @@ const pageLink =
           <li class="flex min-w-0 items-center gap-3 px-1 py-2.5 transition-colors hover:bg-muted/50">
             <div class="min-w-0 flex-1">
               <div class="flex min-w-0 items-center gap-2">
-                <a
+                <PlayerPreviewLink
                   href={`/spelare/${row.playerExternalId}`}
-                  class="truncate text-sm font-medium underline-offset-4 hover:underline"
+                  externalId={row.playerExternalId}
+                  className="truncate text-sm font-medium underline-offset-4 hover:underline"
+                  client:visible
                 >
                   {row.playerName}
-                </a>
+                </PlayerPreviewLink>
                 {row.position ? (
                   <Badge variant="outline" className="shrink-0">
                     {row.position}

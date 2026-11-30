@@ -1,9 +1,14 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
-type Hit = { kind: string; title: string; subtitle: string | null; url: string }
+export type SearchHit = {
+  kind: string
+  title: string
+  subtitle: string | null
+  url: string
+}
 
-const LABELS: Record<string, string> = {
+export const SEARCH_KIND_LABELS: Record<string, string> = {
   competition: "Serier",
   team: "Lag",
   game: "Matcher",
@@ -12,7 +17,7 @@ const LABELS: Record<string, string> = {
 
 export function SearchBox() {
   const [query, setQuery] = React.useState("")
-  const [hits, setHits] = React.useState<Hit[]>([])
+  const [hits, setHits] = React.useState<SearchHit[]>([])
   const [open, setOpen] = React.useState(false)
   const [active, setActive] = React.useState(-1)
   const [loading, setLoading] = React.useState(false)
@@ -35,7 +40,7 @@ export function SearchBox() {
           }
         )
         if (!response.ok) return
-        const data = (await response.json()) as { hits: Hit[] }
+        const data = (await response.json()) as { hits: SearchHit[] }
         setHits(data.hits)
         setOpen(true)
         setActive(-1)
@@ -57,11 +62,15 @@ export function SearchBox() {
     return () => document.removeEventListener("click", onClick)
   }, [])
 
-  const groups: { kind: string; label: string; items: Hit[] }[] = []
+  const groups: { kind: string; label: string; items: SearchHit[] }[] = []
   for (const hit of hits) {
     let group = groups.find((entry) => entry.kind === hit.kind)
     if (!group) {
-      group = { kind: hit.kind, label: LABELS[hit.kind] ?? hit.kind, items: [] }
+      group = {
+        kind: hit.kind,
+        label: SEARCH_KIND_LABELS[hit.kind] ?? hit.kind,
+        items: [],
+      }
       groups.push(group)
     }
     group.items.push(hit)

@@ -43,15 +43,132 @@ function formatDate(value: Date | null, withTime = false) {
 const teamHref = (externalId: string) =>
   `/lag/${data.competitionExternalId}/${externalId}`
 
-const finished = data.games
+const recentGames = data.games
   .filter((game) => game.status === "finished")
   .slice(-5)
-  .reverse()
+const finished = [...recentGames].reverse()
 const upcoming = data.games
   .filter((game) => game.status === "scheduled")
   .slice(0, 5)
 const skaters = data.roster.filter((entry) => entry.savePercentage === null)
 const goalies = data.roster.filter((entry) => entry.savePercentage !== null)
+
+type TeamFormResult = {
+  kind: "win" | "draw" | "loss"
+  goalsFor: number
+  goalsAgainst: number
+  opponent: string
+  decidedBy: string | null
+}
+const resultLabels = {
+  win: "Vinst",
+  draw: "Oavgjord",
+  loss: "Förlust",
+} as const
+const resultLetters = { win: "V", draw: "O", loss: "F" } as const
+const resultClasses = {
+  win: "bg-foreground",
+  draw: "border border-foreground bg-transparent",
+  loss: "bg-muted-foreground/25",
+} as const
+const decisionSuffix = (decidedBy: string | null) =>
+  decidedBy === "overtime"
+    ? " e.förl."
+    : decidedBy === "shootout"
+      ? " str."
+      : ""
+const resultFor = (
+  game: (typeof data.games)[number]
+): TeamFormResult | null => {
+  if (game.homeScore === null || game.awayScore === null) return null
+  const isHome = game.homeTeamExternalId === data.teamExternalId
+  if (!isHome && game.awayTeamExternalId !== data.teamExternalId) return null
+  const goalsFor = isHome ? game.homeScore : game.awayScore
+  const goalsAgainst = isHome ? game.awayScore : game.homeScore
+  return {
+    kind:
+      goalsFor > goalsAgainst
+        ? "win"
+        : goalsFor < goalsAgainst
+          ? "loss"
+          : "draw",
+    goalsFor,
+    goalsAgainst,
+    opponent: isHome ? game.awayName : game.homeName,
+    decidedBy: game.decidedBy,
+  }
+}
+const form = recentGames
+  .map((game) => resultFor(game))
+  .filter((result): result is TeamFormResult => result !== null)
+const formRecord = {
+  wins: form.filter((result) => result.kind === "win").length,
+  draws: form.filter((result) => result.kind === "draw").length,
+  losses: form.filter((result) => result.kind === "loss").length,
+}
+const formGoalsFor = form.reduce((total, result) => total + result.goalsFor, 0)
+const formGoalsAgainst = form.reduce(
+  (total, result) => total + result.goalsAgainst,
+  0
+)
+const recordText = `${formRecord.wins}V ${formRecord.draws}O ${formRecord.losses}F`
+const formText = form
+  .map(
+    (result) =>
+      `${resultLetters[result.kind]} ${result.goalsFor}-${result.goalsAgainst} mot ${result.opponent}${decisionSuffix(result.decidedBy)}`
+  )
+  .join(", ")
+
+type Contributor = {
+  playerName: string
+  playerExternalId: string
+  subtitle: string
+  value: string
+  detail: string
+}
+const scoringLeaders = [...skaters]
+  .filter((entry) => entry.points !== null)
+  .sort(
+    (a, b) =>
+      (b.points ?? 0) - (a.points ?? 0) || (b.goals ?? 0) - (a.goals ?? 0)
+  )
+  .slice(0, 3)
+const goalieLeaders = [...goalies]
+  .filter((entry) => entry.savePercentage != null)
+  .sort(
+    (a, b) =>
+      (b.savePercentage ?? 0) - (a.savePercentage ?? 0) ||
+      (b.goalieMatches ?? 0) - (a.goalieMatches ?? 0)
+  )
+  .slice(0, 3)
+const useGoalies = scoringLeaders.length === 0 && goalieLeaders.length > 0
+const contributors: Contributor[] = useGoalies
+  ? goalieLeaders.map((entry) => ({
+      playerName: entry.playerName,
+      playerExternalId: entry.playerExternalId,
+      subtitle:
+        entry.goalieMatches && entry.goalieMatches > 0
+          ? `${entry.goalieMatches} matcher`
+          : "Målvakt",
+      value: `${(entry.savePercentage ?? 0).toFixed(2).replace(".", ",")} %`,
+      detail: `${entry.shotsAgainst ?? 0} skott`,
+    }))
+  : scoringLeaders.map((entry) => ({
+      playerName: entry.playerName,
+      playerExternalId: entry.playerExternalId,
+      subtitle:
+        [
+          entry.position,
+          entry.matches && entry.matches > 0
+            ? `${entry.matches} matcher`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ") || "Spelare",
+      value: `${entry.points ?? 0} p`,
+      detail: `${entry.goals ?? 0} mål · ${entry.assists ?? 0} ass`,
+    }))
+const contributorNote = useGoalies ? "Räddningsprocent" : "Flest poäng"
 const hasPositions = skaters.some((entry) => entry.position)
 const standing = data.standing
 const goalDifference = standing ? standing.goalsFor - standing.goalsAgainst : 0
@@ -112,6 +229,77 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
           </div>
         ))}
       </dl>
+    ) : null}
+
+    {form.length > 0 ? (
+      <div
+        class:list={[
+          "flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border p-3",
+          summary.length > 0 ? "mt-2" : "mt-6",
+        ]}
+      >
+        <div class="flex items-center gap-3">
+          <span class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+            Form
+          </span>
+          <div class="flex items-center gap-1.5" aria-hidden="true">
+            {form.map((result) => (
+              <span
+                class:list={["size-2 shrink-0", resultClasses[result.kind]]}
+                title={`${resultLabels[result.kind]} ${result.goalsFor}-${result.goalsAgainst} mot ${result.opponent}${decisionSuffix(result.decidedBy)}`}
+              />
+            ))}
+          </div>
+          <span class="sr-only">Senaste fem: {formText}</span>
+        </div>
+        <p class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+          <span class="font-semibold tabular-nums">{recordText}</span>
+          <span class="text-xs text-muted-foreground">
+            Senaste 5 · mål {formGoalsFor}-{formGoalsAgainst}
+          </span>
+        </p>
+      </div>
+    ) : null}
+
+    {contributors.length > 0 ? (
+      <section class="mt-6">
+        <div class="flex items-baseline justify-between gap-4">
+          <h2 class="font-heading text-lg font-semibold">Toppspelare</h2>
+          <span class="text-xs text-muted-foreground">{contributorNote}</span>
+        </div>
+        <ul class="mt-3 divide-y border-y">
+          {contributors.map((entry, index) => (
+            <li>
+              <a
+                href={`/spelare/${entry.playerExternalId}`}
+                class="flex min-w-0 items-center justify-between gap-3 px-1 py-2.5 transition-colors hover:bg-muted/40"
+              >
+                <span class="flex min-w-0 items-baseline gap-3">
+                  <span class="w-4 shrink-0 text-xs text-muted-foreground tabular-nums">
+                    {index + 1}
+                  </span>
+                  <span class="min-w-0">
+                    <span class="block truncate text-sm font-medium">
+                      {entry.playerName}
+                    </span>
+                    <span class="block truncate text-xs text-muted-foreground">
+                      {entry.subtitle}
+                    </span>
+                  </span>
+                </span>
+                <span class="shrink-0 text-right">
+                  <span class="block text-sm font-semibold tabular-nums">
+                    {entry.value}
+                  </span>
+                  <span class="block text-xs text-muted-foreground tabular-nums">
+                    {entry.detail}
+                  </span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
     ) : null}
 
     {skaters.length > 0 ? (
