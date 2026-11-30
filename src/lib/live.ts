@@ -4,11 +4,8 @@ import type {
   LiveMatchSummary,
   LiveSource,
 } from "./live-types"
-import {
-  LIVE_SOURCE_COUNTRY,
-  compareLiveMatches,
-  liveDateKey,
-} from "./live-types"
+import { LIVE_SOURCE_COUNTRY } from "./live-types"
+import { compareLiveMatches, liveDateKey } from "./live-shared"
 import {
   getLiveMatch as getSwedishMatch,
   getTodayLiveMatches as getSwedishMatches,

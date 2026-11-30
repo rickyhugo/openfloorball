@@ -1,12 +1,16 @@
 import { load } from "cheerio"
 import type {
-  FbcEvent,
   LiveEvent,
   LiveEventKind,
   LiveMatch,
   LiveMatches,
 } from "./live-types"
-import { fbcDateKey, liveDateKey, livePeriodName } from "./live-types"
+import {
+  fbcDateKey,
+  liveDateKey,
+  livePeriodName,
+  type FbcEvent,
+} from "./live-shared"
 
 // FloorballConnect backs the cz/sk/lv/de sources with static category
 // pages (standings + every game) and game pages with a base64 event feed.

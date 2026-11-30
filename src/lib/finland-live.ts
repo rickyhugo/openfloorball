@@ -6,7 +6,7 @@ import type {
   LiveMatchSummary,
   LiveStatus,
 } from "./live-types"
-import { compareLiveMatches, liveDateKey } from "./live-types"
+import { compareLiveMatches, liveDateKey } from "./live-shared"
 
 // F-Liiga serves live data behind a WPSplash cookie. Use it when set, and otherwise read the public pages through Jina.
 const BASE = "https://fliiga.com"

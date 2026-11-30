@@ -1,6 +1,5 @@
 import { load } from "cheerio"
 import type {
-  FbcEvent,
   LiveEvent,
   LiveEventKind,
   LiveMatch,
@@ -13,7 +12,8 @@ import {
   fbcDateKey,
   liveDateKey,
   livePeriodName,
-} from "./live-types"
+  type FbcEvent,
+} from "./live-shared"
 
 const API = "https://swissunihockey-api.azurewebsites.net/api"
 const HEADERS = {

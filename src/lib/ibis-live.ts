@@ -7,7 +7,7 @@ import type {
   LiveMatchSummary,
   LiveStatus,
 } from "./live-types"
-import { compareLiveMatches, liveDateKey } from "./live-types"
+import { compareLiveMatches, liveDateKey } from "./live-shared"
 
 const API = "https://api.innebandy.se"
 const USER_AGENT =
