@@ -1,10 +1,7 @@
-import { chromium, type Page } from "playwright-core"
 import {
   loadExternalLeague,
-  MONTHS,
   normalizeName,
   number,
-  seasonYear,
   type ExternalGame,
   type ExternalGoalie,
   type ExternalPlayer,
@@ -13,7 +10,7 @@ import {
 } from "./external/load"
 import { fcPenaltyMinutes, fetchFloorballConnectPims } from "./floorballconnect"
 
-const BASE = "https://myapp.swissunihockey.ch"
+const API = "https://swissunihockey-api.azurewebsites.net/api"
 
 const API_HEADERS = {
   "user-agent":
@@ -23,184 +20,233 @@ const API_HEADERS = {
   accept: "application/json",
 }
 
+async function api<T>(path: string): Promise<T> {
+  const response = await fetch(`${API}/${path}`, { headers: API_HEADERS })
+  if (!response.ok) throw new Error(`${path} -> ${response.status}`)
+  return (await response.json()) as T
+}
+
 function teamName(value: string) {
   return value.replace(/\s*\([^)]*\)\s*$/, "").trim()
 }
 
-function parseSwissDate(value: string | null) {
-  if (!value) return null
-  const match = value.match(
-    /(?:[A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{1,2}) (\d{1,2}):(\d{2}) (AM|PM) GMT([+-]\d+)/
-  )
-  if (!match) return null
-  const [, monthName, dayRaw, hourRaw, minuteRaw, meridiem, offsetRaw] = match
-  const month = MONTHS[monthName]
-  if (month === undefined) return null
-  const year = seasonYear(month)
-  let hour = Number(hourRaw) % 12
-  if (meridiem === "PM") hour += 12
-  const offset = Number(offsetRaw)
-  const utc = Date.UTC(
-    year,
-    month,
-    Number(dayRaw),
-    hour - offset,
-    Number(minuteRaw)
-  )
-  return new Date(utc).toISOString()
-}
-
-const swissDate = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Europe/Zurich",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-})
-
-function swissDateKey(value: string) {
-  return swissDate.format(new Date(value))
-}
-
-type SwissApiGame = {
-  GameID: number
-  GameTime: string
-  HomeTeamClubName: string
-  AwayTeamClubName: string
-}
-
-async function gameIdMap(leagueId: number) {
-  const rows: SwissApiGame[] = []
-  for (const path of ["getcomingleaguegames", "getpreviousleaguegames"]) {
-    let lastGameId = 0
-    for (let page = 0; page < 20; page++) {
-      const response = await fetch(
-        `https://swissunihockey-api.azurewebsites.net/api/leagueapi/${path}?LeagueID=${leagueId}&LastGameID=${lastGameId}`,
-        { headers: API_HEADERS }
-      )
-      if (!response.ok) break
-      const pageRows = (await response.json()) as SwissApiGame[]
-      if (pageRows.length === 0) break
-      rows.push(...pageRows)
-      const next = pageRows[pageRows.length - 1]?.GameID ?? lastGameId
-      if (next === lastGameId) break
-      lastGameId = next
-    }
-  }
-  return new Map(
-    rows.map((row) => [
-      `${normalizeName(row.HomeTeamClubName)}|${normalizeName(row.AwayTeamClubName)}|${swissDateKey(row.GameTime)}`,
-      row.GameID,
-    ])
-  )
-}
-
-async function readStandings(page: Page) {
-  await page.waitForSelector("table tbody tr", { timeout: 20000 })
-  return await page.evaluate(() => {
-    const table = document.querySelector("table")
-    if (!table) return []
-    return [...table.querySelectorAll("tbody tr")].map((row) =>
-      [...row.querySelectorAll("td")].map((cell) =>
-        (cell.textContent ?? "").trim()
-      )
-    )
-  })
-}
-
-async function readGames(
-  page: Page,
-  leagueId: number,
-  tab: "Previous" | "Upcoming"
-) {
-  await page.goto(`${BASE}/league/${leagueId}/fixtures`, {
-    waitUntil: "domcontentloaded",
-    timeout: 45000,
-  })
-  await page.waitForTimeout(2500)
-  const radio = page.getByLabel(tab, { exact: true }).first()
-  if (await radio.count()) {
-    await radio.check({ force: true })
-    await page.waitForTimeout(2500)
-  }
-  // The schedule is an infinite list: scroll until the card count stops growing.
-  let previous = -1
-  for (let attempt = 0; attempt < 25; attempt++) {
-    const count = await page
-      .locator("li")
-      .filter({ has: page.locator(".text-score-medium") })
-      .count()
-    if (count === previous) break
-    previous = count
-    await page.mouse.wheel(0, 6000)
-    await page.waitForTimeout(1200)
-  }
-  return await page.evaluate(() =>
-    [...document.querySelectorAll("li")]
-      .filter((item) => item.querySelector(".text-score-medium"))
-      .map((item) => {
-        const names = [...item.querySelectorAll("p.text-heading-medium")].map(
-          (node) => (node.textContent ?? "").trim()
-        )
-        const score =
-          item.querySelector(".text-score-medium")?.textContent?.trim() ?? null
-        const status =
-          item
-            .querySelector("p.text-caption-medium.text-content-default")
-            ?.textContent?.trim() ?? null
-        const captions = [...item.querySelectorAll("p")]
-          .map((node) => (node.textContent ?? "").trim())
-          .filter(Boolean)
-        const date =
-          captions.find((text) =>
-            /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} \d{1,2}/.test(text)
-          ) ?? null
-        const time =
-          captions.find((text) => /^\d{1,2}:\d{2} (AM|PM)$/.test(text)) ?? null
-        const offset =
-          captions.find((text) => /^GMT[+-]\d+$/.test(text)) ?? null
-        const venue =
-          item.querySelector("[title]")?.getAttribute("title") ?? null
-        return { names, score, status, date, time, offset, venue }
-      })
-  )
-}
-
-const leagues = [
-  {
-    id: 9380,
-    gender: "men" as const,
-    externalId: "swiss-lupl-men",
-    name: "L-UPL Herrar",
-    fcCategory: "ch-26-27-regular-season",
-  },
-  {
-    id: 9534,
-    gender: "women" as const,
-    externalId: "swiss-lupl-women",
-    name: "L-UPL Damer",
-    fcCategory: "chw-26-27-regular-season",
-  },
-]
-
 type SwissStatRow = {
+  Position?: string
   ItemID: number
   Name: string
   Details: string
   ValueColumns: Array<{ Value: string }>
 }
 
+type SwissTable = {
+  TableHeader: { ValueColumnLabels: Array<{ Label: string }> }
+  Rows: SwissStatRow[]
+}
+
+type SwissGameRow = {
+  GameID: number
+  GameStatusID: number
+  HomeTeamClubName: string
+  AwayTeamClubName: string
+  HomeTeamScore: string | null
+  AwayTeamScore: string | null
+  GameTime: string
+  FinalResultTypeID: number
+  ArenaName: string | null
+  HideResult: boolean
+}
+
+// FinalResultTypeID on the league games endpoint: 0 regulation, 1 overtime,
+// 2 penalty shootout. Verified against the fixtures page for 2025/26.
+const DECIDED_BY = ["regulation", "overtime", "shootout"] as const
+
+function readStandings(
+  table: SwissTable,
+  addTeam: (name: string) => string | null
+): ExternalStanding[] {
+  const columns = new Map(
+    table.TableHeader.ValueColumnLabels.map((column, index) => [
+      column.Label,
+      index,
+    ])
+  )
+  const cell = (row: SwissStatRow, label: string) => {
+    const index = columns.get(label)
+    return index === undefined ? "" : (row.ValueColumns[index]?.Value ?? "")
+  }
+  const standings: ExternalStanding[] = []
+  for (const row of table.Rows) {
+    const teamId = addTeam(row.Name)
+    if (!teamId) continue
+    const [goalsFor, goalsAgainst] = cell(row, "GF-GA").split("-").map(number)
+    standings.push({
+      teamId,
+      position: number(row.Position ?? ""),
+      played: number(cell(row, "GP")),
+      wins: number(cell(row, "W")),
+      overtimeWins: number(cell(row, "OTW")),
+      overtimeLosses: number(cell(row, "OTL")),
+      losses: number(cell(row, "L")),
+      goalsFor,
+      goalsAgainst,
+      points: number(cell(row, "P")),
+    })
+  }
+  return standings
+}
+
+function readGames(
+  rows: SwissGameRow[],
+  addTeam: (name: string) => string | null
+): ExternalGame[] {
+  const games: ExternalGame[] = []
+  for (const row of rows) {
+    const homeTeamId = addTeam(row.HomeTeamClubName)
+    const awayTeamId = addTeam(row.AwayTeamClubName)
+    if (!homeTeamId || !awayTeamId) continue
+    const finished = row.GameStatusID === 3 && !row.HideResult
+    const startsAt = new Date(row.GameTime).toISOString()
+    games.push({
+      externalId: String(row.GameID),
+      startsAt,
+      homeTeamId,
+      awayTeamId,
+      homeScore: finished ? number(row.HomeTeamScore ?? "0") : null,
+      awayScore: finished ? number(row.AwayTeamScore ?? "0") : null,
+      status: finished ? "finished" : "scheduled",
+      decidedBy: finished
+        ? (DECIDED_BY[row.FinalResultTypeID] ?? "regulation")
+        : null,
+      venue: row.ArenaName || null,
+    })
+  }
+  return games
+}
+
+// LeagueIDs per season come from the league organizer API:
+// /api/leagueorganizerapi/getleagueorganizerleaguecategories
+//   ?LeagueOrganizerID=1&GenderID=1&SeasonID=<season>
+// Each season gets fresh IDs, and 1. Liga splits into two groups.
+type CompetitionConfig = {
+  gender: "men" | "women"
+  name: string
+  externalId: string
+  categoryName: string
+  seasons: Record<string, number>
+  fcCategories?: Record<string, string>
+}
+
+const COMPETITIONS: CompetitionConfig[] = [
+  {
+    gender: "men",
+    name: "L-UPL Herrar",
+    externalId: "swiss-lupl-men",
+    categoryName: "Lidl Unihockey Prime League",
+    seasons: {
+      "2023/24": 7269,
+      "2024/25": 7850,
+      "2025/26": 8469,
+      "2026/27": 9380,
+    },
+    fcCategories: {
+      "2025/26": "ch-25-26-regular-season",
+      "2026/27": "ch-26-27-regular-season",
+    },
+  },
+  {
+    gender: "women",
+    name: "L-UPL Damer",
+    externalId: "swiss-lupl-women",
+    categoryName: "Lidl Unihockey Prime League",
+    seasons: {
+      "2023/24": 7264,
+      "2024/25": 7789,
+      "2025/26": 8523,
+      "2026/27": 9534,
+    },
+    fcCategories: {
+      "2026/27": "chw-26-27-regular-season",
+    },
+  },
+  {
+    gender: "men",
+    name: "1. Liga GF Herrar Grupp 1",
+    externalId: "swiss-1liga-gf-men-1",
+    categoryName: "1. Liga GF",
+    seasons: {
+      "2023/24": 7221,
+      "2024/25": 7753,
+      "2025/26": 8677,
+      "2026/27": 9387,
+    },
+  },
+  {
+    gender: "men",
+    name: "1. Liga GF Herrar Grupp 2",
+    externalId: "swiss-1liga-gf-men-2",
+    categoryName: "1. Liga GF",
+    seasons: {
+      "2023/24": 7281,
+      "2024/25": 7754,
+      "2025/26": 8678,
+      "2026/27": 9386,
+    },
+  },
+  {
+    gender: "women",
+    name: "1. Liga GF Damer Grupp 1",
+    externalId: "swiss-1liga-gf-women-1",
+    categoryName: "1. Liga GF",
+    seasons: {
+      "2023/24": 7265,
+      "2024/25": 7765,
+      "2025/26": 8562,
+      "2026/27": 9427,
+    },
+  },
+  {
+    gender: "women",
+    name: "1. Liga GF Damer Grupp 2",
+    externalId: "swiss-1liga-gf-women-2",
+    categoryName: "1. Liga GF",
+    seasons: {
+      "2023/24": 7279,
+      "2024/25": 7799,
+      "2025/26": 8563,
+      "2026/27": 9428,
+    },
+  },
+]
+
+type League = {
+  id: number
+  gender: "men" | "women"
+  name: string
+  externalId: string
+  categoryName: string
+  seasonLabel: string
+  fcCategory?: string
+}
+
+const leagues: League[] = COMPETITIONS.flatMap((competition) =>
+  Object.entries(competition.seasons).map(([seasonLabel, id]) => ({
+    id,
+    gender: competition.gender,
+    name: competition.name,
+    externalId: competition.externalId,
+    categoryName: competition.categoryName,
+    seasonLabel,
+    fcCategory: competition.fcCategories?.[seasonLabel],
+  }))
+)
+
 async function fetchGoalies(
   leagueId: number,
   teamsByName: Map<string, string>
 ): Promise<ExternalGoalie[]> {
-  const response = await fetch(
-    "https://swissunihockey-api.azurewebsites.net/api/statisticstableapi/initgoalkeepercleansheetstatisticsforleague" +
-      `?LeagueID=${leagueId}`,
-    { headers: API_HEADERS }
+  const table = await api<{ Rows: SwissStatRow[] }>(
+    `statisticstableapi/initgoalkeepercleansheetstatisticsforleague?LeagueID=${leagueId}`
   )
-  if (!response.ok)
-    throw new Error(`goalie stats ${leagueId} -> ${response.status}`)
-  const table = (await response.json()) as { Rows: SwissStatRow[] }
   let unknownTeams = 0
   const goalies = table.Rows.flatMap((row) => {
     const teamExternalId = teamsByName.get(normalizeName(row.Details))
@@ -232,22 +278,21 @@ async function fetchGoalies(
 
 async function fetchPlayers(
   leagueId: number,
-  fcCategory: string,
+  fcCategory: string | undefined,
   teamsByName: Map<string, string>
 ): Promise<ExternalPlayer[]> {
-  const response = await fetch(
-    "https://swissunihockey-api.azurewebsites.net/api/statisticstableapi/getplayerstatisticsforleague" +
-      `?LeagueID=${leagueId}&PageID=0&PageSize=1000&SelectedColumnType=11`,
-    { headers: API_HEADERS }
+  const rows = await api<SwissStatRow[]>(
+    `statisticstableapi/getplayerstatisticsforleague?LeagueID=${leagueId}&PageID=0&PageSize=1000&SelectedColumnType=11`
   )
-  if (!response.ok)
-    throw new Error(`player stats ${leagueId} -> ${response.status}`)
-  const rows = (await response.json()) as SwissStatRow[]
-  const pims = await fetchFloorballConnectPims(
-    fcCategory,
-    API_HEADERS["user-agent"],
-    normalizeName
-  )
+  // FloorballConnect only covers some top-league seasons. Without a
+  // category, myapp's (zero) penalty minutes stay as published.
+  const pims = fcCategory
+    ? await fetchFloorballConnectPims(
+        fcCategory,
+        API_HEADERS["user-agent"],
+        normalizeName
+      )
+    : new Map()
   let matched = 0
   const players = rows.flatMap((row) => {
     const teamExternalId = teamsByName.get(normalizeName(row.Details))
@@ -269,162 +314,90 @@ async function fetchPlayers(
     ]
   })
   console.log(
-    `PIM ${fcCategory}: ${matched}/${rows.length} myapp rows matched from ${pims.size} FloorballConnect names`
+    fcCategory
+      ? `PIM ${fcCategory}: ${matched}/${rows.length} myapp rows matched from ${pims.size} FloorballConnect names`
+      : `PIM league ${leagueId}: no FloorballConnect category, using myapp values`
   )
   return players
 }
 
-function decidedByOf(statusText: string, played: boolean) {
-  if (/pen|straff/i.test(statusText)) return "shootout"
-  if (/ot|verl/i.test(statusText)) return "overtime"
-  return played ? "regulation" : null
-}
-
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome-stable",
-  headless: true,
-  args: ["--no-sandbox", "--disable-dev-shm-usage"],
-})
+const failures: string[] = []
+const summary: string[] = []
 
 for (const league of leagues) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  try {
+    const teamMap = new Map<string, ExternalTeam>()
+    const teamsByName = new Map<string, string>()
+    const addTeam = (rawName: string) => {
+      const name = teamName(rawName)
+      if (!name) return null
+      const key = normalizeName(name)
+      const existing = teamsByName.get(key)
+      if (existing) return existing
+      const externalId = `ch-${key}`
+      teamMap.set(externalId, { externalId, name })
+      teamsByName.set(key, externalId)
+      return externalId
+    }
 
-  await page.goto(`${BASE}/league/${league.id}/table`, {
-    waitUntil: "domcontentloaded",
-    timeout: 45000,
-  })
-  await page.waitForTimeout(2500)
-  const tableRows = await readStandings(page)
+    const table = await api<SwissTable>(
+      `statisticstableapi/initleaguetable?LeagueID=${league.id}`
+    )
+    const standings = readStandings(table, addTeam)
+    // getleaguegames is scoped to the exact LeagueID. The fixtures page and
+    // getpreviousleaguegames return the whole league category, so they also
+    // include playoff and playout games and would pollute the regular season.
+    const gameRows = await api<SwissGameRow[]>(
+      `leagueapi/getleaguegames?LeagueID=${league.id}`
+    )
+    const games = readGames(gameRows, addTeam)
 
-  const teams = new Map<string, ExternalTeam>()
-  const teamsByName = new Map<string, string>()
-  const addTeam = (rawName: string) => {
-    const name = teamName(rawName)
-    if (!name) return null
-    const key = normalizeName(name)
-    const existing = teamsByName.get(key)
-    if (existing) return existing
-    const externalId = `ch-${key}`
-    teams.set(externalId, { externalId, name })
-    teamsByName.set(key, externalId)
-    return externalId
-  }
-
-  const standings: ExternalStanding[] = []
-  for (const cells of tableRows) {
-    if (cells.length < 12) continue
-    const position = number(cells[0])
-    const name = cells[1]
-    const teamId = addTeam(name)
-    if (!teamId) continue
-    const played = number(cells[2])
-    const points = number(cells[5])
-    const [goalsFor, goalsAgainst] = cells[6].split("-").map(number)
-    const wins = number(cells[7])
-    const overtimeWins = number(cells[9])
-    const overtimeLosses = number(cells[10])
-    const losses = number(cells[11])
-    standings.push({
-      teamId,
-      position,
-      played,
-      wins,
-      overtimeWins,
-      overtimeLosses,
-      losses,
-      goalsFor,
-      goalsAgainst,
-      points,
+    const players = await fetchPlayers(
+      league.id,
+      league.fcCategory,
+      teamsByName
+    ).catch((error) => {
+      console.warn(`player stats ${league.id} failed`, String(error))
+      return []
     })
+    const goalies = await fetchGoalies(league.id, teamsByName).catch(
+      (error) => {
+        console.warn(`goalie stats ${league.id} failed`, String(error))
+        return []
+      }
+    )
+
+    await loadExternalLeague({
+      source: "swissunihockey",
+      country: { id: "CH", name: "Schweiz" },
+      competition: {
+        externalId: league.externalId,
+        name: league.name,
+        categoryName: league.categoryName,
+        gender: league.gender,
+      },
+      seasonLabel: league.seasonLabel,
+      teams: [...teamMap.values()],
+      games,
+      standings,
+      players,
+      goalies,
+    })
+    const line = `${league.name} ${league.seasonLabel}: ${teamMap.size} teams, ${games.length} games, ${players.length} players, ${goalies.length} goalies`
+    console.log(line)
+    summary.push(line)
+  } catch (error) {
+    const line = `${league.name} ${league.seasonLabel} (${league.id}) failed: ${String(error)}`
+    console.error(line)
+    failures.push(line)
   }
-
-  const apiGameIds = await gameIdMap(league.id)
-  let unmatchedGames = 0
-  const games: ExternalGame[] = []
-  for (const tab of ["Previous", "Upcoming"] as const) {
-    const cards = await readGames(page, league.id, tab)
-    for (const card of cards) {
-      if (card.names.length < 2) continue
-      const homeId = addTeam(card.names[0])
-      const awayId = addTeam(card.names[1])
-      if (!homeId || !awayId) continue
-      const startsAt = parseSwissDate(
-        [card.date, card.time, card.offset].filter(Boolean).join(" ")
-      )
-      if (!startsAt) continue
-      const score = card.score ? card.score.match(/(\d+)\s*-\s*(\d+)/) : null
-      const played = tab === "Previous" && score !== null
-      const homeScore = played && score ? Number(score[1]) : null
-      const awayScore = played && score ? Number(score[2]) : null
-      const apiId = apiGameIds.get(
-        `${normalizeName(card.names[0])}|${normalizeName(card.names[1])}|${swissDateKey(startsAt)}`
-      )
-      if (!apiId) unmatchedGames++
-      const externalId = apiId
-        ? String(apiId)
-        : `ch-${league.id}-${startsAt.slice(0, 10)}-${homeId}-${awayId}`
-      games.push({
-        externalId,
-        startsAt,
-        homeTeamId: homeId,
-        awayTeamId: awayId,
-        homeScore,
-        awayScore,
-        status: played ? "finished" : "scheduled",
-        decidedBy: decidedByOf(card.status ?? "", played),
-        venue: card.venue,
-      })
-    }
-  }
-
-  const players = await fetchPlayers(
-    league.id,
-    league.fcCategory,
-    teamsByName
-  ).catch((error) => {
-    console.warn(`player stats ${league.id} failed`, String(error))
-    return []
-  })
-  const goalies = await fetchGoalies(league.id, teamsByName).catch((error) => {
-    console.warn(`goalie stats ${league.id} failed`, String(error))
-    return []
-  })
-
-  if (unmatchedGames) {
-    console.warn(`${league.name}: ${unmatchedGames} games without an API id`)
-  }
-
-  // Deduplicate games by external id, keeping a finished row over a scheduled one.
-  const gameMap = new Map<string, ExternalGame>()
-  for (const game of games) {
-    const current = gameMap.get(game.externalId)
-    if (
-      !current ||
-      (current.status === "scheduled" && game.status === "finished")
-    ) {
-      gameMap.set(game.externalId, game)
-    }
-  }
-
-  const result = await loadExternalLeague({
-    source: "swissunihockey",
-    country: { id: "CH", name: "Schweiz" },
-    competition: {
-      externalId: league.externalId,
-      name: league.name,
-      categoryName: "Lidl Unihockey Prime League",
-      gender: league.gender,
-    },
-    seasonLabel: "2026/27",
-    teams: [...teams.values()],
-    games: [...gameMap.values()],
-    standings,
-    players,
-    goalies,
-  })
-  console.log(`${league.name}: ${goalies.length} goalies`, result)
-  await page.close()
-  await new Promise((resolve) => setTimeout(resolve, 1000))
+  await new Promise((resolve) => setTimeout(resolve, 500))
 }
 
-await browser.close()
+console.log("\nSummary")
+for (const line of summary) console.log(`  ${line}`)
+if (failures.length) {
+  console.error(`\n${failures.length} league-season(s) failed`)
+  for (const line of failures) console.error(`  ${line}`)
+  process.exitCode = 1
+}
