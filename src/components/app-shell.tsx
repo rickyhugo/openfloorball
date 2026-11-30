@@ -4,7 +4,6 @@ import {
   ChartBar,
   GithubLogo,
   House,
-  MagnifyingGlass,
   Monitor,
   Moon,
   Rows,
@@ -12,6 +11,7 @@ import {
   Users,
 } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import { SearchIcon } from "@/components/search-icon"
 import { CommandPalette } from "@/components/command-palette"
 import { Logo } from "@/components/logo"
 
@@ -132,7 +132,7 @@ function SidebarSearchButton({ onOpen }: { onOpen: () => void }) {
               onOpen()
             }}
           >
-            <MagnifyingGlass />
+            <SearchIcon />
             <span className="flex-1">Sök</span>
             <kbd className="pointer-events-none hidden border bg-muted px-1.5 py-0.5 font-sans text-[0.65rem] text-muted-foreground sm:inline-block [@media(pointer:coarse)]:hidden">
               ⌘K
@@ -223,7 +223,7 @@ export function AppShell({
           collapsible="offcanvas"
           className="group-data-[side=left]:border-r-0"
         >
-          <SidebarContent className="pt-3">
+          <SidebarContent className="scrollbar-subtle pt-3">
             <SidebarSearchButton onOpen={() => setPaletteOpen(true)} />
             {nav.map((group) => (
               <SidebarGroup key={group.label}>
@@ -292,7 +292,7 @@ export function AppShell({
                   onClick={() => setPaletteOpen(true)}
                   className="inline-flex h-9 shrink-0 items-center gap-2 border px-3 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
-                  <MagnifyingGlass size={16} />
+                  <SearchIcon />
                   <span className="hidden sm:inline">Sök</span>
                   <kbd className="hidden border px-1 text-[0.6rem] font-medium sm:inline">
                     ⌘K
@@ -311,7 +311,9 @@ export function AppShell({
                 </a>
               </div>
             </header>
-            <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+            <div className="scrollbar-subtle min-h-0 flex-1 overflow-y-auto">
+              {children}
+            </div>
           </div>
         </SidebarInset>
       </SidebarProvider>

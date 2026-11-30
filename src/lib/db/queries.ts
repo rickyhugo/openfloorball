@@ -609,11 +609,13 @@ export async function getStatistics({
   countryId,
   competitionExternalId,
   metric = "points",
+  seasonLabel,
   limit = 50,
 }: {
   countryId?: string
   competitionExternalId?: string
   metric?: "goals" | "assists" | "points" | "penalties"
+  seasonLabel?: string
   limit?: number
 } = {}): Promise<StatRow[]> {
   const db = getDb()
@@ -652,7 +654,9 @@ export async function getStatistics({
     .innerJoin(country, eq(country.id, competition.countryId))
     .where(
       and(
-        eq(season.label, sql`(select max(label) from season)`),
+        seasonLabel
+          ? eq(season.label, seasonLabel)
+          : eq(season.label, sql`(select max(label) from season)`),
         countryId ? eq(country.id, countryId) : undefined,
         competitionExternalId
           ? eq(competition.externalId, competitionExternalId)

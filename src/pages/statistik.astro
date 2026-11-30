@@ -57,21 +57,21 @@ const metric: Metric =
   rawMetric && rawMetric in METRICS ? (rawMetric as Metric) : "points"
 const land = params.get("land") ?? ""
 const competitionParam = params.get("competition") ?? ""
+const seasonParam = params.get("season") ?? ""
 
-const [competitionRows, statsRows] = await Promise.all([
-  listCompetitions(),
-  getStatistics({
-    countryId: land || undefined,
-    competitionExternalId: competitionParam || undefined,
-    metric,
-    limit: 50,
-  }),
-])
+const competitionRows = await listCompetitions()
+const seasons = [
+  ...new Set(competitionRows.map((row) => row.seasonLabel)),
+].sort((a, b) => (a < b ? 1 : -1))
+const seasonLabel = seasons.includes(seasonParam) ? seasonParam : seasons[0]
+const statsRows = await getStatistics({
+  countryId: land || undefined,
+  competitionExternalId: competitionParam || undefined,
+  metric,
+  seasonLabel,
+  limit: 50,
+})
 
-const seasonLabel = competitionRows.reduce(
-  (latest, row) => (row.seasonLabel > latest ? row.seasonLabel : latest),
-  ""
-)
 const currentCompetitions = competitionRows
   .filter((row) => row.seasonLabel === seasonLabel)
   .sort(
@@ -101,6 +101,7 @@ const ranking = statsRows.filter(
 
 function metricHref(key: Metric) {
   const query = new URLSearchParams({ metric: key })
+  if (seasonLabel) query.set("season", seasonLabel)
   if (land) query.set("land", land)
   if (competitionParam) query.set("competition", competitionParam)
   return `/statistik?${query}`
@@ -110,6 +111,10 @@ const tab =
   "inline-flex h-full items-center px-3 text-xs transition-colors whitespace-nowrap"
 const tabActive = "bg-foreground text-background"
 const tabIdle = "hover:bg-muted"
+const seasonOptions: FilterOption[] = seasons.map((label) => ({
+  value: label,
+  label,
+}))
 const countryOptions: FilterOption[] = [
   { value: "", label: "Alla länder" },
   ...countries.map((country) => ({ value: country.id, label: country.name })),
@@ -165,6 +170,16 @@ const linkButton =
         ))}
       </div>
 
+      <FilterSelect
+        label="Säsong"
+        param="season"
+        value={seasonLabel}
+        options={seasonOptions}
+        params={currentParams}
+        basePath="/statistik"
+        clear={["competition"]}
+        client:load
+      />
       <FilterSelect
         label="Land"
         param="land"
