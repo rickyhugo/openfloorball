@@ -18,17 +18,15 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { PageHeader } from "@/components/page-header"
 import { LeaderboardCard } from "@/components/leaderboard-card"
-import { ScoreTicker } from "@/components/score-ticker"
+import { LiveTickerSection } from "@/components/score-ticker"
 import { SectionNav } from "@/components/section-nav"
-import { getLiveMatches } from "@/lib/live"
 import { shortLeagueName } from "@/lib/league-name"
 
 export const prerender = false
 
-const [data, competitionRows, live] = await Promise.all([
+const [data, competitionRows] = await Promise.all([
   getLanding(),
   listCompetitions(),
-  getLiveMatches().catch(() => null),
 ])
 if (!data) return Astro.redirect("/serier")
 
@@ -123,7 +121,6 @@ const explore = [
   },
 ]
 const sectionNav = [
-  ...(live && live.matches.length > 0 ? [{ id: "idag", label: "Idag" }] : []),
   { id: "lander", label: "Länder" },
   { id: "resultat", label: "Resultat" },
   { id: "statistik", label: "Statistik" },
@@ -200,19 +197,7 @@ const chip =
       </div>
     </section>
 
-    {live && live.matches.length > 0 ? (
-      <section id="idag" class="mt-8 scroll-mt-14 md:scroll-mt-0">
-        <div class={sectionHeader}>
-          <h2 class={sectionTitle}>Idag</h2>
-          <a href="/live" class={sectionLink}>
-            Alla live-matcher
-          </a>
-        </div>
-        <div class="mt-4">
-          <ScoreTicker initial={live} client:load />
-        </div>
-      </section>
-    ) : null}
+    <LiveTickerSection client:load />
 
     <section id="lander" class="mt-8 scroll-mt-14 md:scroll-mt-0">
       <div class={sectionHeader}>

@@ -66,7 +66,7 @@ type BoardRow = {
   points: number
 }
 
-export async function getLanding() {
+async function computeLanding() {
   const [season] = (await sql`
     select label from season order by label desc limit 1
   `) as Array<{ label: string }>
@@ -253,4 +253,18 @@ export async function getLanding() {
       penalties: topByCountry("penaltyMinutes"),
     },
   }
+}
+
+let landingCache: {
+  at: number
+  value: Awaited<ReturnType<typeof computeLanding>>
+} | null = null
+
+export async function getLanding() {
+  if (landingCache && Date.now() - landingCache.at < 30_000) {
+    return landingCache.value
+  }
+  const value = await computeLanding()
+  landingCache = { at: Date.now(), value }
+  return value
 }

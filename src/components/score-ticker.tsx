@@ -50,6 +50,59 @@ function TickerCard({ match }: { match: LiveMatchSummary }) {
   )
 }
 
+function Ticker({ matches }: { matches: LiveMatchSummary[] }) {
+  return (
+    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+      {matches.map((match) => (
+        <TickerCard key={`${match.source}-${match.id}`} match={match} />
+      ))}
+    </div>
+  )
+}
+
+export function LiveTickerSection() {
+  const [matches, setMatches] = React.useState<LiveMatchSummary[] | null>(null)
+
+  React.useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const response = await fetch("/api/live", { cache: "no-store" })
+        if (!response.ok) return
+        const next = (await response.json()) as LiveMatches
+        if (!cancelled) setMatches(next.matches)
+      } catch {
+        // the next poll retries
+      }
+    }
+    load()
+    const timer = setInterval(load, 30_000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [])
+
+  if (!matches || matches.length === 0) return null
+
+  return (
+    <section id="idag" className="mt-8 scroll-mt-14 md:scroll-mt-0">
+      <div className="flex items-baseline justify-between gap-4">
+        <h2 className="font-heading text-2xl font-semibold">Idag</h2>
+        <a
+          href="/live"
+          className="text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
+        >
+          Alla live-matcher
+        </a>
+      </div>
+      <div className="mt-4">
+        <Ticker matches={matches} />
+      </div>
+    </section>
+  )
+}
+
 export function ScoreTicker({ initial }: { initial: LiveMatches }) {
   const [matches, setMatches] = React.useState(initial.matches)
 
@@ -68,12 +121,5 @@ export function ScoreTicker({ initial }: { initial: LiveMatches }) {
   }, [])
 
   if (matches.length === 0) return null
-
-  return (
-    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
-      {matches.map((match) => (
-        <TickerCard key={`${match.source}-${match.id}`} match={match} />
-      ))}
-    </div>
-  )
+  return <Ticker matches={matches} />
 }
