@@ -9,7 +9,19 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
-import { SEARCH_KIND_LABELS, type SearchHit } from "@/components/search-box"
+type SearchHit = {
+  kind: string
+  title: string
+  subtitle: string | null
+  url: string
+}
+
+const SEARCH_KIND_LABELS: Record<string, string> = {
+  competition: "Serier",
+  team: "Lag",
+  game: "Matcher",
+  player: "Spelare",
+}
 
 const KIND_ORDER = ["competition", "team", "game", "player"] as const
 

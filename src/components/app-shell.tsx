@@ -14,7 +14,7 @@ import {
 import { cn } from "@/lib/utils"
 import { CommandPalette } from "@/components/command-palette"
 import { Logo } from "@/components/logo"
-import { SearchBox } from "@/components/search-box"
+
 import {
   Sidebar,
   SidebarContent,
@@ -294,18 +294,19 @@ export function AppShell({
                 aria-label="Visa eller dölj meny"
               />
               <div className="ml-auto flex min-w-0 items-center gap-2">
-                <div className="hidden w-full max-w-sm min-w-0 sm:block">
-                  <SearchBox />
-                </div>
                 <button
                   type="button"
                   aria-label="Öppna sökpalett"
                   aria-keyshortcuts="Meta+K Control+K"
-                  title="Sök"
+                  title="Sök (⌘K)"
                   onClick={() => setPaletteOpen(true)}
-                  className="inline-flex size-9 shrink-0 items-center justify-center text-foreground transition-colors hover:bg-muted sm:hidden"
+                  className="inline-flex h-9 shrink-0 items-center gap-2 border px-3 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
-                  <MagnifyingGlass size={18} />
+                  <MagnifyingGlass size={16} />
+                  <span className="hidden sm:inline">Sök</span>
+                  <kbd className="hidden border px-1 text-[0.6rem] font-medium sm:inline">
+                    ⌘K
+                  </kbd>
                 </button>
                 <a
                   href="/"
