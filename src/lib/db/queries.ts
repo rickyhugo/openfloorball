@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, or, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { getDb } from "./client"
 import { fillIbisPositions } from "../player-positions"
@@ -414,13 +414,21 @@ export type StatRow = {
 export async function getStatistics({
   countryId,
   competitionExternalId,
+  metric = "points",
   limit = 50,
 }: {
   countryId?: string
   competitionExternalId?: string
+  metric?: "goals" | "assists" | "points" | "penalties"
   limit?: number
 } = {}): Promise<StatRow[]> {
   const db = getDb()
+  const column = {
+    goals: playerCompetitionStat.goals,
+    assists: playerCompetitionStat.assists,
+    points: playerCompetitionStat.points,
+    penalties: playerCompetitionStat.penaltyMinutes,
+  }[metric]
   const rows = await db
     .select({
       playerName: player.name,
@@ -457,7 +465,7 @@ export async function getStatistics({
           : undefined
       )
     )
-    .orderBy(desc(playerCompetitionStat.points))
+    .orderBy(desc(column), asc(playerCompetitionStat.matches))
     .limit(limit)
   return rows
 }
@@ -485,14 +493,42 @@ export async function listPlayers({
   offset?: number
 } = {}) {
   const db = getDb()
+  const where = and(
+    eq(season.label, sql`(select max(label) from season)`),
+    countryId ? eq(country.id, countryId) : undefined,
+    q
+      ? sql`unaccent(lower(${player.name})) like unaccent(lower(${"%" + q + "%"}))`
+      : undefined
+  )
+  const matches = await db
+    .selectDistinct({ id: player.id, name: player.name })
+    .from(player)
+    .innerJoin(
+      playerCompetitionStat,
+      eq(playerCompetitionStat.playerId, player.id)
+    )
+    .innerJoin(
+      teamSeason,
+      eq(teamSeason.id, playerCompetitionStat.teamSeasonId)
+    )
+    .innerJoin(season, eq(season.id, playerCompetitionStat.seasonId))
+    .innerJoin(competition, eq(competition.id, season.competitionId))
+    .innerJoin(country, eq(country.id, competition.countryId))
+    .where(where)
+    .orderBy(asc(player.name))
+    .limit(limit)
+    .offset(offset)
+  if (matches.length === 0) return []
   const rows = await db
     .select({
+      playerId: player.id,
       playerName: player.name,
       playerExternalId: player.externalId,
       position: player.position,
       clubName: club.name,
       competitionName: competition.name,
       competitionExternalId: competition.externalId,
+      teamExternalId: teamSeason.externalId,
       countryId: country.id,
       countryName: country.name,
     })
@@ -508,20 +544,20 @@ export async function listPlayers({
     .innerJoin(country, eq(country.id, competition.countryId))
     .where(
       and(
-        eq(season.label, sql`(select max(label) from season)`),
-        countryId ? eq(country.id, countryId) : undefined,
-        q
-          ? sql`unaccent(lower(${player.name})) like unaccent(lower(${"%" + q + "%"}))`
-          : undefined
+        where,
+        inArray(
+          player.id,
+          matches.map((match) => match.id)
+        )
       )
     )
-    .orderBy(asc(player.name))
-    .limit(limit)
-    .offset(offset)
-  return rows.filter(
-    (row, index, all) =>
-      all.findIndex(
-        (other) => other.playerExternalId === row.playerExternalId
-      ) === index
-  )
+    .orderBy(asc(player.name), desc(playerCompetitionStat.matches))
+  const byPlayer = new Map<string, (typeof rows)[number]>()
+  for (const row of rows) {
+    if (!byPlayer.has(row.playerId)) byPlayer.set(row.playerId, row)
+  }
+  return matches.flatMap((match) => {
+    const row = byPlayer.get(match.id)
+    return row ? [row] : []
+  })
 }

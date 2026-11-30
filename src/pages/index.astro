@@ -102,10 +102,7 @@ const sectionLink =
             <Card className="min-w-0">
               <CardHeader>
                 <CardTitle className="font-heading text-lg font-semibold">
-                  <a
-                    href={`/serier?land=${country.id}`}
-                    class="hover:underline"
-                  >
+                  <a href={`/land/${country.id}`} class="hover:underline">
                     {country.name}
                   </a>
                 </CardTitle>
@@ -171,7 +168,7 @@ const sectionLink =
                   Damer
                 </a>
                 <a
-                  href={`/serier?land=${country.id}`}
+                  href={`/land/${country.id}`}
                   class="text-muted-foreground hover:text-foreground hover:underline"
                 >
                   Alla serier i {country.name}

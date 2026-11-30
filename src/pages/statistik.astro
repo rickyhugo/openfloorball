@@ -1,0 +1,295 @@
+---
+import Layout from "@/layouts/main.astro"
+import { PageHeader } from "@/components/page-header"
+import {
+  getStatistics,
+  listCompetitions,
+  listCountries,
+  type StatRow,
+} from "@/lib/db/queries"
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+
+export const prerender = false
+
+const METRICS = {
+  goals: {
+    label: "Skytteliga",
+    valueLabel: "Mål",
+    value: (row: StatRow) => row.goals,
+  },
+  assists: {
+    label: "Assistliga",
+    valueLabel: "Assist",
+    value: (row: StatRow) => row.assists,
+  },
+  points: {
+    label: "Poängliga",
+    valueLabel: "Poäng",
+    value: (row: StatRow) => row.points,
+  },
+  penalties: {
+    label: "Utvisningsliga",
+    valueLabel: "Utv.min",
+    value: (row: StatRow) => row.penaltyMinutes,
+  },
+} as const
+
+type Metric = keyof typeof METRICS
+const METRIC_KEYS = Object.keys(METRICS) as Metric[]
+
+const params = Astro.url.searchParams
+const rawMetric = params.get("metric")
+const metric: Metric =
+  rawMetric && rawMetric in METRICS ? (rawMetric as Metric) : "points"
+const land = params.get("land") ?? ""
+const competitionParam = params.get("competition") ?? ""
+
+const [competitionRows, statsRows] = await Promise.all([
+  listCompetitions(),
+  getStatistics({
+    countryId: land || undefined,
+    competitionExternalId: competitionParam || undefined,
+    metric,
+    limit: 50,
+  }),
+])
+
+const seasonLabel = competitionRows.reduce(
+  (latest, row) => (row.seasonLabel > latest ? row.seasonLabel : latest),
+  ""
+)
+const currentCompetitions = competitionRows
+  .filter((row) => row.seasonLabel === seasonLabel)
+  .sort(
+    (a, b) =>
+      a.countryName.localeCompare(b.countryName, "sv") ||
+      a.name.localeCompare(b.name, "sv")
+  )
+const competitionsByCountry = Map.groupBy(
+  currentCompetitions,
+  (row) => row.countryName
+)
+const countries = await listCountries(seasonLabel)
+const selectedCountry = countries.find((row) => row.id === land)
+const selectedCompetition = currentCompetitions.find(
+  (row) => row.externalId === competitionParam
+)
+
+const scope = selectedCompetition
+  ? `${selectedCompetition.name} · ${selectedCompetition.countryName}`
+  : selectedCountry
+    ? selectedCountry.name
+    : "Alla länder och serier"
+
+const ranking = statsRows.filter(
+  (row) => metric !== "penalties" || row.penaltyMinutes > 0
+)
+
+function metricHref(key: Metric) {
+  const query = new URLSearchParams({ metric: key })
+  if (land) query.set("land", land)
+  if (competitionParam) query.set("competition", competitionParam)
+  return `/statistik?${query}`
+}
+
+const tab =
+  "inline-flex h-full items-center px-3 text-xs transition-colors whitespace-nowrap"
+const tabActive = "bg-foreground text-background"
+const tabIdle = "hover:bg-muted"
+const select =
+  "h-8 max-w-full rounded-none border bg-background px-2 text-xs outline-none focus-visible:border-ring"
+const linkButton =
+  "inline-flex h-8 items-center border px-3 text-xs transition-colors hover:bg-muted"
+---
+
+<Layout
+  title={`Statistik ${seasonLabel}`}
+  description={`Statistik för ${scope} säsongen ${seasonLabel}. Skytteliga, assistliga, poängliga och utvisningsliga.`}
+>
+  <div class="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+    <PageHeader
+      eyebrow={[{ href: "/", label: "Start" }, { label: "Statistik" }]}
+      title="Statistik"
+      description={`Säsongen ${seasonLabel} · ${scope}`}
+    >
+      <a href="/serier" class={linkButton}>
+        Alla serier
+      </a>
+      <a href="/spelare" class={linkButton}>
+        Spelare
+      </a>
+    </PageHeader>
+
+    <section class="mt-6 flex flex-wrap items-center gap-2">
+      <div
+        class="inline-flex h-8 items-center overflow-hidden border"
+        aria-label="Statistiktyp"
+      >
+        {METRIC_KEYS.map((key, index) => (
+          <a
+            href={metricHref(key)}
+            class:list={[
+              tab,
+              index > 0 && "border-l",
+              metric === key ? tabActive : tabIdle,
+            ]}
+            aria-current={metric === key ? "page" : undefined}
+          >
+            {METRICS[key].label}
+          </a>
+        ))}
+      </div>
+
+      <form
+        method="get"
+        action="/statistik"
+        class="flex flex-wrap items-center gap-2"
+      >
+        <input type="hidden" name="metric" value={metric} />
+        <label class="sr-only" for="statistik-land">
+          Land
+        </label>
+        <select id="statistik-land" name="land" class={select} data-autosubmit>
+          <option value="" selected={!land}>
+            Alla länder
+          </option>
+          {countries.map((country) => (
+            <option value={country.id} selected={land === country.id}>
+              {country.name}
+            </option>
+          ))}
+        </select>
+
+        <label class="sr-only" for="statistik-serie">
+          Serie
+        </label>
+        <select
+          id="statistik-serie"
+          name="competition"
+          class={select}
+          data-autosubmit
+        >
+          <option value="" selected={!competitionParam}>
+            Alla serier
+          </option>
+          {[...competitionsByCountry].map(([countryName, competitions]) => (
+            <optgroup label={countryName}>
+              {competitions.map((competition) => (
+                <option
+                  value={competition.externalId}
+                  selected={competitionParam === competition.externalId}
+                >
+                  {competition.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+
+        <button type="submit" class={linkButton}>
+          Filtrera
+        </button>
+      </form>
+    </section>
+
+    <section class="mt-8">
+      <div class="flex items-baseline justify-between gap-4 border-b pb-2">
+        <h2 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+          {METRICS[metric].label} · {seasonLabel}
+        </h2>
+        <span class="text-xs text-muted-foreground">
+          {ranking.length} spelare
+        </span>
+      </div>
+
+      {ranking.length > 0 ? (
+        <Table className="mt-1">
+          <TableCaption className="sr-only">
+            {METRICS[metric].label} för {scope} säsongen {seasonLabel}
+          </TableCaption>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="w-8 px-2 text-right">#</TableHead>
+              <TableHead className="px-2">Spelare</TableHead>
+              <TableHead className="hidden px-2 md:table-cell">Lag</TableHead>
+              <TableHead className="px-2">Serie</TableHead>
+              <TableHead className="px-2 text-right">
+                {METRICS[metric].valueLabel}
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {ranking.map((row, index) => (
+              <TableRow>
+                <TableCell className="px-2 text-right text-muted-foreground tabular-nums">
+                  {index + 1}
+                </TableCell>
+                <TableCell className="max-w-32 px-2 sm:max-w-none">
+                  <a
+                    href={`/spelare/${row.playerExternalId}`}
+                    class="block truncate font-medium hover:underline"
+                  >
+                    {row.playerName}
+                  </a>
+                  {row.position ? (
+                    <span class="hidden text-xs text-muted-foreground sm:block">
+                      {row.position}
+                    </span>
+                  ) : null}
+                </TableCell>
+                <TableCell className="hidden max-w-40 px-2 md:table-cell">
+                  <a
+                    href={`/lag/${row.competitionExternalId}/${row.teamExternalId}`}
+                    class="block truncate hover:underline"
+                  >
+                    {row.clubName}
+                  </a>
+                </TableCell>
+                <TableCell className="max-w-24 px-2 sm:max-w-40">
+                  <a
+                    href={`/serie/${row.competitionExternalId}`}
+                    class="block truncate text-muted-foreground hover:text-foreground hover:underline"
+                  >
+                    {row.competitionName}
+                  </a>
+                </TableCell>
+                <TableCell className="px-2 text-right font-semibold tabular-nums">
+                  {METRICS[metric].value(row)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : (
+        <div class="mt-6 border border-dashed px-6 py-10 text-center">
+          <p class="text-sm font-medium">Ingen statistik matchar filtret.</p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Prova ett annat land eller en annan serie.
+          </p>
+          <a
+            href="/statistik"
+            class="mt-4 inline-flex h-8 items-center border px-3 text-xs transition-colors hover:bg-muted"
+          >
+            Rensa filter
+          </a>
+        </div>
+      )}
+    </section>
+  </div>
+</Layout>
+
+<script>
+  for (const select of document.querySelectorAll("select[data-autosubmit]")) {
+    select.addEventListener("change", () =>
+      select.closest("form")?.requestSubmit()
+    )
+  }
+</script>

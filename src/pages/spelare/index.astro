@@ -1,0 +1,198 @@
+---
+import Layout from "@/layouts/main.astro"
+import { PageHeader } from "@/components/page-header"
+import { Badge } from "@/components/ui/badge"
+import { listCompetitions, listCountries, listPlayers } from "@/lib/db/queries"
+
+export const prerender = false
+
+const PAGE_SIZE = 120
+
+const params = Astro.url.searchParams
+const q = (params.get("q") ?? "").trim()
+const land = (params.get("land") ?? "").trim()
+const rawPage = Number(params.get("page") ?? 1)
+const page =
+  Number.isInteger(rawPage) && rawPage > 0 ? Math.min(rawPage, 10_000) : 1
+const offset = (page - 1) * PAGE_SIZE
+
+const [players, competitions] = await Promise.all([
+  listPlayers({
+    q: q || undefined,
+    countryId: land || undefined,
+    limit: PAGE_SIZE,
+    offset,
+  }),
+  listCompetitions(),
+])
+
+const seasonLabel = competitions.reduce(
+  (latest, row) => (row.seasonLabel > latest ? row.seasonLabel : latest),
+  ""
+)
+const countries = seasonLabel ? await listCountries(seasonLabel) : []
+
+const hasNext = players.length === PAGE_SIZE
+
+function listHref(next: { q?: string; land?: string; page?: number }) {
+  const search = new URLSearchParams()
+  const nextQuery = next.q ?? q
+  const nextLand = next.land ?? land
+  if (nextQuery) search.set("q", nextQuery)
+  if (nextLand) search.set("land", nextLand)
+  if (next.page && next.page > 1) search.set("page", String(next.page))
+  return search.size > 0 ? `/spelare?${search.toString()}` : "/spelare"
+}
+
+const actionLink =
+  "inline-flex h-7 shrink-0 items-center border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
+const pill =
+  "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors"
+const pillActive = "border-foreground bg-foreground text-background"
+const pageLink =
+  "underline decoration-border underline-offset-4 hover:text-foreground"
+---
+
+<Layout title="Spelare" description="Hitta spelare i alla länder och serier.">
+  <div class="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+    <PageHeader
+      eyebrow={[{ href: "/", label: "Start" }, { label: "Spelare" }]}
+      title="Spelare"
+      description="Hitta spelare i alla länder och serier."
+    >
+      <a href="/statistik" class={actionLink}>
+        Statistik
+      </a>
+      <a href="/serier" class={actionLink}>
+        Alla serier
+      </a>
+    </PageHeader>
+
+    <section class="mt-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <form
+        method="get"
+        action="/spelare"
+        class="flex h-8 w-full min-w-0 gap-2 lg:max-w-sm"
+      >
+        {land ? <input type="hidden" name="land" value={land} /> : null}
+        <label class="relative min-w-0 flex-1">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 256 256"
+            class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M229.66,218.34l-32-32a8,8,0,0,0-11.32,11.32l24,24a8,8,0,0,0,11.32,0,104.11,104.11,0,0,0,0-147.08A104.11,104.11,0,0,0,74.34,81.34,8,8,0,0,0,85.66,92.66,88.09,88.09,0,0,1,218.34,206.66Z"></path>
+          </svg>
+          <input
+            name="q"
+            type="search"
+            value={q}
+            placeholder="Sök spelare"
+            aria-label="Sök spelare"
+            autocomplete="off"
+            spellcheck="false"
+            class="h-8 w-full rounded-none border bg-background pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring"
+          />
+        </label>
+        <button
+          type="submit"
+          class="h-8 shrink-0 border bg-background px-3 text-xs font-medium transition-colors hover:bg-muted"
+        >
+          Sök
+        </button>
+      </form>
+
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <span class="text-xs tracking-wider text-muted-foreground uppercase">
+          Land
+        </span>
+        <a
+          href={listHref({ land: "" })}
+          class:list={[pill, !land ? pillActive : "hover:bg-muted"]}
+        >
+          Alla länder
+        </a>
+        {countries.map((country) => (
+          <a
+            href={listHref({ land: country.id })}
+            class:list={[
+              pill,
+              land === country.id ? pillActive : "hover:bg-muted",
+            ]}
+          >
+            {country.name}
+          </a>
+        ))}
+      </div>
+    </section>
+
+    {players.length > 0 ? (
+      <ul class="mt-8 divide-y border-y">
+        {players.map((row) => (
+          <li class="flex min-w-0 items-center gap-3 px-1 py-2.5 transition-colors hover:bg-muted/50">
+            <div class="min-w-0 flex-1">
+              <div class="flex min-w-0 items-center gap-2">
+                <a
+                  href={`/spelare/${row.playerExternalId}`}
+                  class="truncate text-sm font-medium underline-offset-4 hover:underline"
+                >
+                  {row.playerName}
+                </a>
+                {row.position ? (
+                  <Badge variant="outline" className="shrink-0">
+                    {row.position}
+                  </Badge>
+                ) : null}
+              </div>
+              <div class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                <a
+                  href={`/lag/${row.competitionExternalId}/${row.teamExternalId}`}
+                  class="min-w-0 truncate underline decoration-border underline-offset-4 hover:text-foreground"
+                >
+                  {row.clubName}
+                </a>
+                <span aria-hidden="true">·</span>
+                <a
+                  href={`/serie/${row.competitionExternalId}`}
+                  class="min-w-0 max-w-full truncate underline decoration-border underline-offset-4 hover:text-foreground"
+                >
+                  {row.competitionName}
+                </a>
+                <span aria-hidden="true">·</span>
+                <span class="shrink-0">{row.countryName}</span>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="mt-10 text-sm text-muted-foreground">
+        Inga spelare matchar sökningen.
+      </p>
+    )}
+
+    {page > 1 || hasNext ? (
+      <nav
+        aria-label="Sidindelning"
+        class="mt-6 flex items-center justify-between gap-3 text-xs"
+      >
+        {page > 1 ? (
+          <a href={listHref({ page: page - 1 })} class={pageLink}>
+            Föregående sida
+          </a>
+        ) : (
+          <span />
+        )}
+        {hasNext ? (
+          <a href={listHref({ page: page + 1 })} class={pageLink}>
+            Nästa sida
+          </a>
+        ) : (
+          <span />
+        )}
+      </nav>
+    ) : null}
+  </div>
+</Layout>

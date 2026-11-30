@@ -261,7 +261,15 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
 
     {data.leaders.length > 0 ? (
       <section class="mt-14">
-        <h2 class="font-heading text-2xl font-semibold">Spelarstatistik</h2>
+        <div class="flex items-baseline justify-between gap-4">
+          <h2 class="font-heading text-2xl font-semibold">Spelarstatistik</h2>
+          <a
+            href={`/statistik?competition=${id}`}
+            class="shrink-0 text-sm underline decoration-border underline-offset-4 hover:text-foreground"
+          >
+            All statistik →
+          </a>
+        </div>
         <div class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {leaderboards.map((board) => (
             <LeaderboardCard

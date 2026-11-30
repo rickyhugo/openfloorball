@@ -1,0 +1,124 @@
+---
+import Layout from "@/layouts/main.astro"
+import { PageHeader } from "@/components/page-header"
+import { listCompetitions, listCountries } from "@/lib/db/queries"
+
+export const prerender = false
+
+const requestedId = (Astro.params.id ?? "").toUpperCase()
+const allCompetitions = await listCompetitions()
+const seasonLabel = allCompetitions.reduce(
+  (latest, row) => (row.seasonLabel > latest ? row.seasonLabel : latest),
+  ""
+)
+const countries = await listCountries(seasonLabel)
+const country = countries.find((row) => row.id.toUpperCase() === requestedId)
+if (!country) return Astro.redirect("/")
+
+const rows = allCompetitions.filter(
+  (row) => row.countryId === country.id && row.seasonLabel === seasonLabel
+)
+if (rows.length === 0) return Astro.redirect("/")
+
+function levelOf(name: string) {
+  if (/^SSL/i.test(name)) return { label: "SSL", rank: 0 }
+  if (/Allsvenskan/i.test(name)) return { label: "Allsvenskan", rank: 1 }
+  const division = name.match(/Div(?:ision)?\.?\s*([1-9])/i)?.[1]
+  if (division)
+    return { label: `Division ${division}`, rank: 10 + Number(division) }
+  if (/Extraliga/i.test(name)) return { label: "Extraliga", rank: 1 }
+  if (/ELVI/i.test(name)) return { label: "ELVI", rank: 1 }
+  if (/FBL/i.test(name)) return { label: "FBL", rank: 1 }
+  const topLeague = ["F-Liiga", "L-UPL"].find((label) => name.includes(label))
+  if (topLeague) return { label: topLeague, rank: 1 }
+  return null
+}
+
+const genderGroups = [
+  { key: "men", label: "Herrar" },
+  { key: "women", label: "Damer" },
+  { key: "mixed", label: "Mixat" },
+] as const
+
+const groups = genderGroups
+  .map((group) => ({
+    ...group,
+    items: rows
+      .filter((row) => row.gender === group.key)
+      .sort(
+        (a, b) =>
+          (levelOf(a.name)?.rank ?? 99) - (levelOf(b.name)?.rank ?? 99) ||
+          a.name.localeCompare(b.name, "sv")
+      ),
+  }))
+  .filter((group) => group.items.length > 0)
+
+const regionOf = (name: string | null) =>
+  name && name !== "Svenska IBF" ? name : null
+
+const actionLink =
+  "inline-flex h-7 shrink-0 items-center border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
+---
+
+<Layout
+  title={`${country.name}, serier och tabeller`}
+  description={`Alla innebandyserier i ${country.name} säsongen ${seasonLabel}.`}
+>
+  <div class="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+    <PageHeader
+      eyebrow={[
+        { href: "/", label: "Start" },
+        { href: "/serier", label: "Alla serier" },
+        { label: country.name },
+      ]}
+      title={country.name}
+      description={`${rows.length} serier · ${seasonLabel}`}
+    >
+      <a href="/serier" class={actionLink}>
+        Alla serier
+      </a>
+      <a href="/statistik" class={actionLink}>
+        Statistik
+      </a>
+      <a href="/spelare" class={actionLink}>
+        Spelare
+      </a>
+    </PageHeader>
+
+    {groups.map((group) => (
+      <section class="mt-10">
+        <div class="flex items-baseline justify-between gap-4 border-b pb-2">
+          <h2 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+            {group.label}
+          </h2>
+          <span class="text-xs text-muted-foreground">
+            {group.items.length}
+          </span>
+        </div>
+        <ul class="mt-2 divide-y border-y">
+          {group.items.map((item) => {
+            const level = levelOf(item.name)
+            const region = regionOf(item.regionName)
+            return (
+              <li>
+                <a
+                  href={`/serie/${item.externalId}`}
+                  class="flex min-w-0 items-center justify-between gap-3 px-1 py-2.5 text-sm transition-colors hover:bg-muted/50"
+                >
+                  <span class="min-w-0">
+                    <span class="block truncate font-medium">{item.name}</span>
+                    <span class="block truncate text-xs text-muted-foreground">
+                      {[level?.label, region, item.countryName]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                </a>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+    ))}
+  </div>
+</Layout>
