@@ -41,6 +41,9 @@ run = "bash ingest/backfill.sh"
 [tasks."ingest:verify"]
 run = "doppler run -- tsx ingest/verify.ts"
 
+[tasks."ingest:refresh"]
+run = "doppler run -- tsx ingest/refresh.ts"
+
 [tasks."ingest:fi"]
 run = "doppler run -- tsx ingest/finland.ts"
 

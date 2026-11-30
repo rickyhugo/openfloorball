@@ -1,0 +1,34 @@
+name: Refresh results
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Every 30 minutes between 08:00 and 23:00 UTC.
+    - cron: "*/30 8-23 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-results
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx tsx ingest/refresh.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FLIIGA_COOKIE: ${{ secrets.FLIIGA_COOKIE }}
+          JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
