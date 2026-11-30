@@ -155,7 +155,7 @@ export function AppShell({
 
   return (
     <TooltipProvider>
-      <SidebarProvider>
+      <SidebarProvider className="h-svh overflow-hidden">
         <Sidebar
           collapsible="offcanvas"
           className="group-data-[side=left]:border-r-0"
@@ -221,9 +221,9 @@ export function AppShell({
             </div>
           </SidebarFooter>
         </Sidebar>
-        <SidebarInset className="bg-sidebar">
-          <div className="m-2 flex min-h-svh flex-col border bg-background md:m-3">
-            <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur">
+        <SidebarInset className="h-svh overflow-hidden bg-sidebar">
+          <div className="m-2 flex h-[calc(100svh-1rem)] flex-col overflow-hidden border bg-background md:m-3 md:h-[calc(100svh-1.5rem)]">
+            <header className="z-30 flex h-14 shrink-0 items-center gap-3 border-b bg-background/95 px-4">
               <SidebarTrigger
                 title="Visa eller dölj meny"
                 aria-label="Visa eller dölj meny"
@@ -242,7 +242,7 @@ export function AppShell({
                 </a>
               </div>
             </header>
-            {children}
+            <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
           </div>
         </SidebarInset>
       </SidebarProvider>
