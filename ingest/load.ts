@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises"
 import { ensureSearch, refreshSearch } from "./search-schema"
 import { sql } from "drizzle-orm"
+import { slugify } from "./external/load"
 import { getDb } from "../src/lib/db/client"
 import {
   club,
@@ -21,15 +22,6 @@ const RAW = `data/raw/ibis/${SEASON_LABEL}`
 const SOURCE = "ibis"
 
 const db = getDb()
-
-function slugify(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-}
 
 function genderOf(value: string): "men" | "women" | "mixed" {
   if (/\bdam|\bflick/i.test(value)) return "women"
@@ -158,6 +150,24 @@ type GoalieRow = {
   ShotsAgainst: number
   GoalsAgainst: number
   SavePercentage: number
+}
+
+function matchStatus(
+  match: MatchRow
+): "cancelled" | "postponed" | "awarded" | "finished" | "scheduled" {
+  if (match.Cancelled) return "cancelled"
+  if (match.Postponed) return "postponed"
+  if (match.Abandoned) return "awarded"
+  return match.HasFinalResult ? "finished" : "scheduled"
+}
+
+function matchDecidedBy(
+  match: MatchRow
+): "regulation" | "overtime" | "shootout" | null {
+  if (match.MatchResultTypeID === 1) return "regulation"
+  if (match.MatchResultTypeID === 4) return "overtime"
+  if (match.MatchResultTypeID === 5) return "shootout"
+  return null
 }
 
 const mismatches: string[] = []
@@ -339,7 +349,7 @@ for (const row of [...seen.values()].filter(isSenior)) {
       teamIds.set(Number(record.externalId), record.id)
   }
 
-  const standingRows = [...teamStats]
+  const standingRows = teamStats
     .map((stat) => {
       const playedHome = stat.MatchesPlayedHome
       const playedAway = stat.MatchesPlayedAway
@@ -427,44 +437,27 @@ for (const row of [...seen.values()].filter(isSenior)) {
       })
   }
 
-  const gameRows = []
-  for (const match of matches) {
+  const gameRows = matches.flatMap((match) => {
     const homeId = teamIds.get(match.HomeTeamID)
     const awayId = teamIds.get(match.AwayTeamID)
-    if (!homeId || !awayId) continue
-    const status = match.Cancelled
-      ? "cancelled"
-      : match.Postponed
-        ? "postponed"
-        : match.Abandoned
-          ? "awarded"
-          : match.HasFinalResult
-            ? "finished"
-            : "scheduled"
-    const decidedBy =
-      match.MatchResultTypeID === 1
-        ? "regulation"
-        : match.MatchResultTypeID === 4
-          ? "overtime"
-          : match.MatchResultTypeID === 5
-            ? "shootout"
-            : null
-    gameRows.push({
-      seasonId: seasonRecord.id,
-      round: match.RoundName,
-      startsAt: toDate(match.MatchDateTime),
-      status: status as
-        "scheduled" | "finished" | "cancelled" | "postponed" | "awarded",
-      homeTeamSeasonId: homeId,
-      awayTeamSeasonId: awayId,
-      homeScore: match.HasFinalResult ? match.GoalsHomeTeam : null,
-      awayScore: match.HasFinalResult ? match.GoalsAwayTeam : null,
-      decidedBy: decidedBy as "regulation" | "overtime" | "shootout" | null,
-      venue: match.Venue,
-      source: SOURCE,
-      externalId: String(match.MatchID),
-    })
-  }
+    if (!homeId || !awayId) return []
+    return [
+      {
+        seasonId: seasonRecord.id,
+        round: match.RoundName,
+        startsAt: toDate(match.MatchDateTime),
+        status: matchStatus(match),
+        homeTeamSeasonId: homeId,
+        awayTeamSeasonId: awayId,
+        homeScore: match.HasFinalResult ? match.GoalsHomeTeam : null,
+        awayScore: match.HasFinalResult ? match.GoalsAwayTeam : null,
+        decidedBy: matchDecidedBy(match),
+        venue: match.Venue,
+        source: SOURCE,
+        externalId: String(match.MatchID),
+      },
+    ]
+  })
   for (const batch of chunk(
     dedupe(gameRows, (row) => String(row.externalId)),
     200
@@ -528,17 +521,15 @@ for (const row of [...seen.values()].filter(isSenior)) {
   }
 
   const rosterRows = dedupe(
-    [...playerRows.values()]
-      .map((entry) => {
-        const stat =
-          players.find((p) => p.PlayerID === entry.id) ??
-          goalies.find((g) => g.PlayerID === entry.id)
-        const teamSeasonId = stat ? teamIds.get(stat.TeamID) : undefined
-        const playerId = playerIds.get(entry.id)
-        if (!teamSeasonId || !playerId) return null
-        return { seasonId: seasonRecord.id, teamSeasonId, playerId }
-      })
-      .filter((row): row is NonNullable<typeof row> => row !== null),
+    [...playerRows.values()].flatMap((entry) => {
+      const stat =
+        players.find((p) => p.PlayerID === entry.id) ??
+        goalies.find((g) => g.PlayerID === entry.id)
+      const teamSeasonId = stat ? teamIds.get(stat.TeamID) : undefined
+      const playerId = playerIds.get(entry.id)
+      if (!teamSeasonId || !playerId) return []
+      return [{ seasonId: seasonRecord.id, teamSeasonId, playerId }]
+    }),
     (row) => `${row.teamSeasonId}:${row.playerId}`
   )
 
@@ -547,12 +538,12 @@ for (const row of [...seen.values()].filter(isSenior)) {
   }
 
   const playerStatRows = dedupe(
-    players
-      .map((entry) => {
-        const teamSeasonId = teamIds.get(entry.TeamID)
-        const playerId = playerIds.get(entry.PlayerID)
-        if (!teamSeasonId || !playerId) return null
-        return {
+    players.flatMap((entry) => {
+      const teamSeasonId = teamIds.get(entry.TeamID)
+      const playerId = playerIds.get(entry.PlayerID)
+      if (!teamSeasonId || !playerId) return []
+      return [
+        {
           seasonId: seasonRecord.id,
           teamSeasonId,
           playerId,
@@ -565,9 +556,9 @@ for (const row of [...seen.values()].filter(isSenior)) {
           powerPlayAssists: entry.AssistsPp,
           boxPlayGoals: entry.GoalsScoredBp,
           boxPlayAssists: entry.AssistsBp,
-        }
-      })
-      .filter((row): row is NonNullable<typeof row> => row !== null),
+        },
+      ]
+    }),
     (row) => `${row.teamSeasonId}:${row.playerId}`
   )
 
@@ -597,12 +588,12 @@ for (const row of [...seen.values()].filter(isSenior)) {
   }
 
   const goalieStatRows = dedupe(
-    goalies
-      .map((entry) => {
-        const teamSeasonId = teamIds.get(entry.TeamID)
-        const playerId = playerIds.get(entry.PlayerID)
-        if (!teamSeasonId || !playerId) return null
-        return {
+    goalies.flatMap((entry) => {
+      const teamSeasonId = teamIds.get(entry.TeamID)
+      const playerId = playerIds.get(entry.PlayerID)
+      if (!teamSeasonId || !playerId) return []
+      return [
+        {
           seasonId: seasonRecord.id,
           teamSeasonId,
           playerId,
@@ -610,9 +601,9 @@ for (const row of [...seen.values()].filter(isSenior)) {
           shotsAgainst: entry.ShotsAgainst,
           goalsAgainst: entry.GoalsAgainst,
           savePercentage: entry.SavePercentage,
-        }
-      })
-      .filter((row): row is NonNullable<typeof row> => row !== null),
+        },
+      ]
+    }),
     (row) => `${row.teamSeasonId}:${row.playerId}`
   )
 

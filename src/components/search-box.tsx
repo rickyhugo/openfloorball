@@ -83,16 +83,15 @@ export function SearchBox() {
     const anchors = Array.from(
       root.current?.querySelectorAll<HTMLAnchorElement>("[data-result]") ?? []
     )
-    if (event.key === "ArrowDown") {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault()
       if (!anchors.length) return
-      const next = active < anchors.length - 1 ? active + 1 : 0
-      setActive(next)
-      anchors[next].scrollIntoView({ block: "nearest" })
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault()
-      if (!anchors.length) return
-      const next = active > 0 ? active - 1 : anchors.length - 1
+      const next =
+        event.key === "ArrowDown"
+          ? (active + 1) % anchors.length
+          : active > 0
+            ? active - 1
+            : anchors.length - 1
       setActive(next)
       anchors[next].scrollIntoView({ block: "nearest" })
     } else if (event.key === "Enter") {

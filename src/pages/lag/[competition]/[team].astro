@@ -43,12 +43,6 @@ function formatDate(value: Date | null, withTime = false) {
 const teamHref = (externalId: string) =>
   `/lag/${data.competitionExternalId}/${externalId}`
 
-function suffix(decidedBy: string | null) {
-  if (decidedBy === "overtime") return " e.förl."
-  if (decidedBy === "shootout") return " str."
-  return ""
-}
-
 const finished = data.games
   .filter((game) => game.status === "finished")
   .slice(-5)
@@ -61,14 +55,30 @@ const goalies = data.roster.filter((entry) => entry.savePercentage !== null)
 const hasPositions = skaters.some((entry) => entry.position)
 const standing = data.standing
 const goalDifference = standing ? standing.goalsFor - standing.goalsAgainst : 0
-const liveSource =
-  data.source === "fliiga"
-    ? "fi"
-    : data.source === "swissunihockey"
-      ? "ch"
-      : data.source === "fc"
-        ? data.countryId.toLowerCase()
-        : "se"
+const summary = standing
+  ? [
+      { label: "Placering", value: standing.position },
+      { label: "Poäng", value: standing.points },
+      { label: "Matcher", value: standing.played },
+      {
+        label: "Målskillnad",
+        value: `${goalDifference > 0 ? "+" : ""}${goalDifference}`,
+      },
+    ]
+  : []
+const liveSources: Record<string, string> = {
+  fliiga: "fi",
+  swissunihockey: "ch",
+  fc: data.countryId.toLowerCase(),
+}
+const liveSource = liveSources[data.source] ?? "se"
+const th = "tracking-wider uppercase"
+const thRight = "text-right tracking-wider uppercase"
+const thSmRight = "hidden text-right tracking-wider uppercase sm:table-cell"
+const td = "py-2.5"
+const tdRight = "py-2.5 text-right tabular-nums"
+const tdSmRight = "hidden py-2.5 text-right tabular-nums sm:table-cell"
+const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
 ---
 
 <Layout
@@ -89,41 +99,18 @@ const liveSource =
         data.categoryName ? ` · ${data.categoryName}` : ""
       }`}
     />
-    {standing ? (
+    {summary.length > 0 ? (
       <dl class="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <div class="border p-3">
-          <dt class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
-            Placering
-          </dt>
-          <dd class="mt-1 font-heading text-2xl font-semibold tabular-nums">
-            {standing.position}
-          </dd>
-        </div>
-        <div class="border p-3">
-          <dt class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
-            Poäng
-          </dt>
-          <dd class="mt-1 font-heading text-2xl font-semibold tabular-nums">
-            {standing.points}
-          </dd>
-        </div>
-        <div class="border p-3">
-          <dt class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
-            Matcher
-          </dt>
-          <dd class="mt-1 font-heading text-2xl font-semibold tabular-nums">
-            {standing.played}
-          </dd>
-        </div>
-        <div class="border p-3">
-          <dt class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
-            Målskillnad
-          </dt>
-          <dd class="mt-1 font-heading text-2xl font-semibold tabular-nums">
-            {goalDifference > 0 ? "+" : ""}
-            {goalDifference}
-          </dd>
-        </div>
+        {summary.map((item) => (
+          <div class="border p-3">
+            <dt class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+              {item.label}
+            </dt>
+            <dd class="mt-1 font-heading text-2xl font-semibold tabular-nums">
+              {item.value}
+            </dd>
+          </div>
+        ))}
       </dl>
     ) : null}
 
@@ -134,37 +121,25 @@ const liveSource =
           <Table className="text-sm">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="tracking-wider uppercase">
-                  Spelare
-                </TableHead>
+                <TableHead className={th}>Spelare</TableHead>
                 {hasPositions ? (
-                  <TableHead className="tracking-wider uppercase">
-                    Pos
-                  </TableHead>
+                  <TableHead className={th}>Pos</TableHead>
                 ) : null}
-                <TableHead className="text-right tracking-wider uppercase">
+                <TableHead className={thRight}>
                   <abbr title="Matcher" class="no-underline">
                     M
                   </abbr>
                 </TableHead>
-                <TableHead className="text-right tracking-wider uppercase">
-                  Mål
-                </TableHead>
-                <TableHead className="text-right tracking-wider uppercase">
-                  Ass
-                </TableHead>
-                <TableHead className="text-right tracking-wider uppercase">
-                  P
-                </TableHead>
-                <TableHead className="hidden text-right tracking-wider uppercase sm:table-cell">
-                  Utv
-                </TableHead>
+                <TableHead className={thRight}>Mål</TableHead>
+                <TableHead className={thRight}>Ass</TableHead>
+                <TableHead className={thRight}>P</TableHead>
+                <TableHead className={thSmRight}>Utv</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {skaters.map((entry) => (
                 <TableRow>
-                  <TableCell className="py-2.5">
+                  <TableCell className={td}>
                     <a
                       href={`/spelare/${entry.playerExternalId}`}
                       class="hover:underline"
@@ -177,19 +152,19 @@ const liveSource =
                       {entry.position ?? "–"}
                     </TableCell>
                   ) : null}
-                  <TableCell className="py-2.5 text-right tabular-nums">
+                  <TableCell className={tdRight}>
                     {entry.matches ?? "-"}
                   </TableCell>
-                  <TableCell className="py-2.5 text-right tabular-nums">
+                  <TableCell className={tdRight}>
                     {entry.goals ?? "-"}
                   </TableCell>
-                  <TableCell className="py-2.5 text-right tabular-nums">
+                  <TableCell className={tdRight}>
                     {entry.assists ?? "-"}
                   </TableCell>
-                  <TableCell className="py-2.5 text-right font-semibold tabular-nums">
+                  <TableCell className={tdStrong}>
                     {entry.points ?? "-"}
                   </TableCell>
-                  <TableCell className="hidden py-2.5 text-right tabular-nums sm:table-cell">
+                  <TableCell className={tdSmRight}>
                     {entry.penaltyMinutes ?? "-"}
                   </TableCell>
                 </TableRow>
@@ -207,27 +182,17 @@ const liveSource =
           <Table className="text-sm">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="tracking-wider uppercase">
-                  Spelare
-                </TableHead>
-                <TableHead className="text-right tracking-wider uppercase">
-                  M
-                </TableHead>
-                <TableHead className="hidden text-right tracking-wider uppercase sm:table-cell">
-                  Skott
-                </TableHead>
-                <TableHead className="hidden text-right tracking-wider uppercase sm:table-cell">
-                  IM
-                </TableHead>
-                <TableHead className="text-right tracking-wider uppercase">
-                  Räddning %
-                </TableHead>
+                <TableHead className={th}>Spelare</TableHead>
+                <TableHead className={thRight}>M</TableHead>
+                <TableHead className={thSmRight}>Skott</TableHead>
+                <TableHead className={thSmRight}>IM</TableHead>
+                <TableHead className={thRight}>Räddning %</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {goalies.map((entry) => (
                 <TableRow>
-                  <TableCell className="py-2.5">
+                  <TableCell className={td}>
                     <a
                       href={`/spelare/${entry.playerExternalId}`}
                       class="hover:underline"
@@ -235,16 +200,16 @@ const liveSource =
                       {entry.playerName}
                     </a>
                   </TableCell>
-                  <TableCell className="py-2.5 text-right tabular-nums">
+                  <TableCell className={tdRight}>
                     {entry.goalieMatches ?? "-"}
                   </TableCell>
-                  <TableCell className="hidden py-2.5 text-right tabular-nums sm:table-cell">
+                  <TableCell className={tdSmRight}>
                     {entry.shotsAgainst ?? "-"}
                   </TableCell>
-                  <TableCell className="hidden py-2.5 text-right tabular-nums sm:table-cell">
+                  <TableCell className={tdSmRight}>
                     {entry.goalsAgainst ?? "-"}
                   </TableCell>
-                  <TableCell className="py-2.5 text-right font-semibold tabular-nums">
+                  <TableCell className={tdStrong}>
                     {entry.savePercentage != null
                       ? entry.savePercentage.toFixed(2)
                       : "-"}

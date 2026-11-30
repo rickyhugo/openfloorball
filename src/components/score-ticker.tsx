@@ -1,10 +1,15 @@
 import * as React from "react"
 import { Badge } from "@/components/ui/badge"
 import type { LiveMatches, LiveMatchSummary } from "@/lib/live-types"
+import { cn } from "@/lib/utils"
 
 function TickerCard({ match }: { match: LiveMatchSummary }) {
   const live = match.status === "live"
   const started = match.status !== "upcoming"
+  const teams = [
+    { name: match.home.name, score: match.homeScore },
+    { name: match.away.name, score: match.awayScore },
+  ]
   return (
     <a
       href={`/live/${match.source}/${match.id}`}
@@ -25,30 +30,22 @@ function TickerCard({ match }: { match: LiveMatchSummary }) {
           </span>
         )}
       </div>
-      <div className="flex items-center justify-between gap-2 text-sm">
-        <span className="min-w-0 truncate">{match.home.name}</span>
-        <span
-          className={
-            live
-              ? "font-semibold text-emerald-600 tabular-nums"
-              : "font-semibold tabular-nums"
-          }
+      {teams.map((team, index) => (
+        <div
+          key={index}
+          className="flex items-center justify-between gap-2 text-sm"
         >
-          {started ? (match.homeScore ?? "-") : "–"}
-        </span>
-      </div>
-      <div className="flex items-center justify-between gap-2 text-sm">
-        <span className="min-w-0 truncate">{match.away.name}</span>
-        <span
-          className={
-            live
-              ? "font-semibold text-emerald-600 tabular-nums"
-              : "font-semibold tabular-nums"
-          }
-        >
-          {started ? (match.awayScore ?? "-") : "–"}
-        </span>
-      </div>
+          <span className="min-w-0 truncate">{team.name}</span>
+          <span
+            className={cn(
+              "font-semibold tabular-nums",
+              live && "text-emerald-600"
+            )}
+          >
+            {started ? (team.score ?? "-") : "–"}
+          </span>
+        </div>
+      ))}
     </a>
   )
 }

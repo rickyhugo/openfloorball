@@ -7,10 +7,6 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 
-function startTime(match: LiveMatchSummary) {
-  return match.timeLabel || match.startsAt.slice(11, 16)
-}
-
 function score(match: LiveMatchSummary) {
   if (match.homeScore === null || match.awayScore === null) return "–"
   return `${match.homeScore}–${match.awayScore}`
@@ -25,7 +21,7 @@ function TeamLink({
 }) {
   const classes = cn("min-w-0 truncate", className)
   return team.href ? (
-    <a href={team.href} className={`${classes} hover:underline`}>
+    <a href={team.href} className={cn(classes, "hover:underline")}>
       {team.name}
     </a>
   ) : (
@@ -61,7 +57,7 @@ function Row({ match }: { match: LiveMatchSummary }) {
             variant="outline"
             className="shrink-0 text-muted-foreground tabular-nums"
           >
-            {startTime(match)}
+            {match.timeLabel || match.startsAt.slice(11, 16)}
           </Badge>
         )}
       </div>

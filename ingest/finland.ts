@@ -2,6 +2,8 @@ import { load as loadHtml } from "cheerio"
 import { chromium } from "playwright-core"
 import {
   loadExternalLeague,
+  normalizeName,
+  number,
   type ExternalGame,
   type ExternalGoalie,
   type ExternalPlayer,
@@ -26,19 +28,6 @@ async function fetchHtml(url: string) {
   })
   if (!response.ok) throw new Error(`${url} -> ${response.status}`)
   return response.text()
-}
-
-function normalize(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "")
-}
-
-function number(value: string) {
-  const parsed = Number(value.replace(/[^0-9-]/g, ""))
-  return Number.isFinite(parsed) ? parsed : 0
 }
 
 function parseCookieHeader(header: string) {
@@ -88,7 +77,7 @@ async function fetchScoreboard<T>(
 }
 
 function optionalNumber(value: unknown) {
-  const parsed = typeof value === "number" ? value : Number(value)
+  const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : null
 }
 
@@ -102,7 +91,7 @@ async function fetchPlayers(
     series
   )
   return rows.flatMap((row) => {
-    const teamExternalId = teamsByName.get(normalize(row.team_name))
+    const teamExternalId = teamsByName.get(normalizeName(row.team_name))
     if (!teamExternalId) return []
     return [
       {
@@ -146,7 +135,7 @@ async function fetchGoalies(
     series
   )
   return rows.flatMap((row) => {
-    const teamExternalId = teamsByName.get(normalize(row.team_name))
+    const teamExternalId = teamsByName.get(normalizeName(row.team_name))
     if (!teamExternalId) return []
     const saves = optionalNumber(row.saves)
     const conceded = optionalNumber(row.conceded)
@@ -194,7 +183,7 @@ function parseSchedule(html: string) {
       [awayId, awayName],
     ] as const) {
       teams.set(teamId, { externalId: teamId, name })
-      teamsByName.set(normalize(name), teamId)
+      teamsByName.set(normalizeName(name), teamId)
     }
 
     const played = card.hasClass("match-Played")
@@ -258,11 +247,11 @@ function parseStandings(
     const position = number(cells[0])
     const teamName = cells[1].replace(/\s+/g, " ").trim()
     if (!teamName) continue
-    let teamId = teamsByName.get(normalize(teamName))
+    let teamId = teamsByName.get(normalizeName(teamName))
     if (!teamId) {
-      teamId = `name-${normalize(teamName)}`
+      teamId = `name-${normalizeName(teamName)}`
       teams.set(teamId, { externalId: teamId, name: teamName })
-      teamsByName.set(normalize(teamName), teamId)
+      teamsByName.set(normalizeName(teamName), teamId)
     }
     const played = number(cells[2])
     const wins = number(cells[3])

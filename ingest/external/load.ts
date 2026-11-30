@@ -90,17 +90,81 @@ export type ExternalLeague = {
   goalies?: ExternalGoalie[]
 }
 
-function slugify(value: string) {
+export function normalizeSpacedName(value: string) {
   return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+}
+
+export function normalizeName(value: string) {
+  return normalizeSpacedName(value).replace(/ /g, "")
+}
+
+export function slugify(value: string) {
+  return normalizeSpacedName(value).replace(/ /g, "-")
+}
+
+export function number(value: string) {
+  const parsed = Number(value.replace(/[^0-9-]/g, ""))
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+export const MONTHS: Record<string, number> = {
+  Jan: 0,
+  Feb: 1,
+  Mar: 2,
+  Apr: 3,
+  May: 4,
+  Jun: 5,
+  Jul: 6,
+  Aug: 7,
+  Sep: 8,
+  Oct: 9,
+  Nov: 10,
+  Dec: 11,
+}
+
+export function seasonYear(month: number) {
+  return month >= 7 ? 2026 : 2027
+}
+
+export async function upsertPlayer(
+  source: string,
+  seasonId: string,
+  teamSeasonId: string,
+  entry: { externalId: string; name: string; imageUrl?: string | null }
+) {
+  const db = getDb()
+  const [playerRow] = await db
+    .insert(player)
+    .values({
+      source,
+      externalId: entry.externalId,
+      name: entry.name,
+      imageUrl: entry.imageUrl ?? null,
+    })
+    .onConflictDoUpdate({
+      target: [player.source, player.externalId],
+      set: { name: entry.name, imageUrl: entry.imageUrl ?? null },
+    })
+    .returning({ id: player.id })
+
+  await db
+    .insert(rosterEntry)
+    .values({ seasonId, teamSeasonId, playerId: playerRow.id })
+    .onConflictDoNothing()
+
+  return playerRow.id
 }
 
 export async function loadExternalLeague(league: ExternalLeague) {
   const db = getDb()
+  const competitionSlug = `${slugify(league.competition.name)}-${league.competition.externalId}`
+  const categoryName =
+    league.competition.categoryName ?? league.competition.name
 
   await db
     .insert(country)
@@ -114,9 +178,9 @@ export async function loadExternalLeague(league: ExternalLeague) {
     .insert(competition)
     .values({
       countryId: league.country.id,
-      slug: `${slugify(league.competition.name)}-${league.competition.externalId}`,
+      slug: competitionSlug,
       name: league.competition.name,
-      categoryName: league.competition.categoryName ?? league.competition.name,
+      categoryName,
       gender: league.competition.gender,
       kind: "league",
       source: league.source,
@@ -126,10 +190,9 @@ export async function loadExternalLeague(league: ExternalLeague) {
       target: [competition.source, competition.externalId],
       set: {
         countryId: league.country.id,
-        slug: `${slugify(league.competition.name)}-${league.competition.externalId}`,
+        slug: competitionSlug,
         name: league.competition.name,
-        categoryName:
-          league.competition.categoryName ?? league.competition.name,
+        categoryName,
         gender: league.competition.gender,
         kind: "league",
       },
@@ -151,21 +214,19 @@ export async function loadExternalLeague(league: ExternalLeague) {
 
   const clubIds = new Map<string, string>()
   for (const team of league.teams) {
+    const clubSlug = `${slugify(team.name)}-${team.externalId}`
     const [clubRow] = await db
       .insert(club)
       .values({
         countryId: league.country.id,
-        slug: `${slugify(team.name)}-${team.externalId}`,
+        slug: clubSlug,
         name: team.name,
         source: league.source,
         externalId: team.externalId,
       })
       .onConflictDoUpdate({
         target: [club.source, club.externalId],
-        set: {
-          name: team.name,
-          slug: `${slugify(team.name)}-${team.externalId}`,
-        },
+        set: { name: team.name, slug: clubSlug },
       })
       .returning({ id: club.id })
     clubIds.set(team.externalId, clubRow.id)
@@ -269,35 +330,19 @@ export async function loadExternalLeague(league: ExternalLeague) {
   for (const entry of league.players ?? []) {
     const teamSeasonId = teamSeasonIds.get(entry.teamExternalId)
     if (!teamSeasonId) continue
-    const [playerRow] = await db
-      .insert(player)
-      .values({
-        source: league.source,
-        externalId: entry.externalId,
-        name: entry.name,
-        imageUrl: entry.imageUrl ?? null,
-      })
-      .onConflictDoUpdate({
-        target: [player.source, player.externalId],
-        set: { name: entry.name, imageUrl: entry.imageUrl ?? null },
-      })
-      .returning({ id: player.id })
-
-    await db
-      .insert(rosterEntry)
-      .values({
-        seasonId: seasonRow.id,
-        teamSeasonId,
-        playerId: playerRow.id,
-      })
-      .onConflictDoNothing()
+    const playerId = await upsertPlayer(
+      league.source,
+      seasonRow.id,
+      teamSeasonId,
+      entry
+    )
 
     await db
       .insert(playerCompetitionStat)
       .values({
         seasonId: seasonRow.id,
         teamSeasonId,
-        playerId: playerRow.id,
+        playerId,
         matches: entry.matches,
         goals: entry.goals,
         assists: entry.assists,
@@ -330,35 +375,19 @@ export async function loadExternalLeague(league: ExternalLeague) {
   for (const entry of league.goalies ?? []) {
     const teamSeasonId = teamSeasonIds.get(entry.teamExternalId)
     if (!teamSeasonId) continue
-    const [playerRow] = await db
-      .insert(player)
-      .values({
-        source: league.source,
-        externalId: entry.externalId,
-        name: entry.name,
-        imageUrl: entry.imageUrl ?? null,
-      })
-      .onConflictDoUpdate({
-        target: [player.source, player.externalId],
-        set: { name: entry.name, imageUrl: entry.imageUrl ?? null },
-      })
-      .returning({ id: player.id })
-
-    await db
-      .insert(rosterEntry)
-      .values({
-        seasonId: seasonRow.id,
-        teamSeasonId,
-        playerId: playerRow.id,
-      })
-      .onConflictDoNothing()
+    const playerId = await upsertPlayer(
+      league.source,
+      seasonRow.id,
+      teamSeasonId,
+      entry
+    )
 
     await db
       .insert(goalieCompetitionStat)
       .values({
         seasonId: seasonRow.id,
         teamSeasonId,
-        playerId: playerRow.id,
+        playerId,
         matches: entry.matches,
         shotsAgainst: entry.shotsAgainst ?? null,
         goalsAgainst: entry.goalsAgainst ?? null,

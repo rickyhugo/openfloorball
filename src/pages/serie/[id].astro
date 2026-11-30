@@ -45,64 +45,48 @@ const dateFormat = new Intl.DateTimeFormat("sv-SE", {
   minute: "2-digit",
   timeZone: "Europe/Stockholm",
 })
-
-function formatDate(value: Date | null) {
-  return value ? dateFormat.format(value) : "Tid ej satt"
-}
-
-function suffix(decidedBy: string | null) {
-  if (decidedBy === "overtime") return " e.förl."
-  if (decidedBy === "shootout") return " str."
-  return ""
+const formatDate = (value: Date | null) =>
+  value ? dateFormat.format(value) : "Tid ej satt"
+const suffixes: Record<string, string> = {
+  overtime: " e.förl.",
+  shootout: " str.",
 }
 
 const finished = data.games.filter((game) => game.status === "finished")
 const upcoming = data.games.filter((game) => game.status === "scheduled")
-
-const rounds = new Map<string, typeof finished>()
-for (const game of finished) {
-  const key = game.round ?? "Matcher"
-  rounds.set(key, [...(rounds.get(key) ?? []), game])
-}
-const orderedRounds = [...rounds.entries()].sort(
-  (a, b) =>
-    Math.min(...b[1].map((game) => game.startsAt?.getTime() ?? 0)) -
-    Math.min(...a[1].map((game) => game.startsAt?.getTime() ?? 0))
+const orderedRounds = [
+  ...Map.groupBy(finished, (game) => game.round ?? "Matcher"),
+].sort(
+  ([, a], [, b]) =>
+    Math.min(...b.map((game) => game.startsAt?.getTime() ?? 0)) -
+    Math.min(...a.map((game) => game.startsAt?.getTime() ?? 0))
 )
 
 const title = `${data.name} ${data.seasonLabel}`
-const liveSource =
-  data.source === "fliiga"
-    ? "fi"
-    : data.source === "swissunihockey"
-      ? "ch"
-      : data.source === "fc"
-        ? data.countryId.toLowerCase()
-        : "se"
+const sourceLabels: Record<string, { live: string; url: string }> = {
+  fliiga: { live: "fi", url: "fliiga.com" },
+  swissunihockey: { live: "ch", url: "myapp.swissunihockey.ch" },
+  fc: { live: data.countryId.toLowerCase(), url: "stats.floorballconnect.com" },
+}
+const { live: liveSource, url: sourceUrl } = sourceLabels[data.source] ?? {
+  live: "se",
+  url: "stats.innebandy.se",
+}
+
+const ranked = (
+  metric: "goals" | "assists" | "points",
+  tie: "goals" | "points"
+) =>
+  [...data.leaders]
+    .sort((a, b) => b[metric] - a[metric] || b[tie] - a[tie])
+    .slice(0, 10)
 const leaderboards = [
-  {
-    label: "Skytteliga",
-    rows: [...data.leaders]
-      .sort((a, b) => b.goals - a.goals || b.points - a.points)
-      .slice(0, 10),
-    value: (row: (typeof data.leaders)[number]) => row.goals,
-  },
-  {
-    label: "Assistliga",
-    rows: [...data.leaders]
-      .sort((a, b) => b.assists - a.assists || b.points - a.points)
-      .slice(0, 10),
-    value: (row: (typeof data.leaders)[number]) => row.assists,
-  },
-  {
-    label: "Poängliga",
-    rows: [...data.leaders]
-      .sort((a, b) => b.points - a.points || b.goals - a.goals)
-      .slice(0, 10),
-    value: (row: (typeof data.leaders)[number]) => row.points,
-  },
+  { label: "Skytteliga", metric: "goals", rows: ranked("goals", "points") },
+  { label: "Assistliga", metric: "assists", rows: ranked("assists", "points") },
+  { label: "Poängliga", metric: "points", rows: ranked("points", "goals") },
   {
     label: "Utvisningsliga",
+    metric: "penaltyMinutes",
     empty: "Utvisningsminuter saknas i den fria datan för denna serie.",
     rows: [...data.leaders]
       .filter((row) => row.penaltyMinutes > 0)
@@ -113,17 +97,22 @@ const leaderboards = [
           a.playerName.localeCompare(b.playerName, "sv")
       )
       .slice(0, 10),
-    value: (row: (typeof data.leaders)[number]) => row.penaltyMinutes,
   },
-]
-const sourceUrl =
-  data.source === "fliiga"
-    ? "fliiga.com"
-    : data.source === "swissunihockey"
-      ? "myapp.swissunihockey.ch"
-      : data.source === "fc"
-        ? "stats.floorballconnect.com"
-        : "stats.innebandy.se"
+] as const
+const goalieHas = {
+  shots: data.goalies.some((row) => row.shotsAgainst !== null),
+  goals: data.goalies.some((row) => row.goalsAgainst !== null),
+  cleanSheets: data.goalies.some((row) => row.cleanSheets !== null),
+  savePercentage: data.goalies.some((row) => row.savePercentage !== null),
+}
+const th = "tracking-wider uppercase"
+const thRight = "text-right tracking-wider uppercase"
+const thSm = "hidden tracking-wider uppercase sm:table-cell"
+const thSmRight = "hidden text-right tracking-wider uppercase sm:table-cell"
+const td = "py-2.5"
+const tdRight = "py-2.5 text-right tabular-nums"
+const tdSmRight = "hidden py-2.5 text-right tabular-nums sm:table-cell"
+const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
 ---
 
 <Layout
@@ -209,7 +198,7 @@ const sourceUrl =
                           {game.homeScore ?? "-"}-{game.awayScore ?? "-"}
                         </Badge>
                         <span class="text-xs font-normal text-muted-foreground">
-                          {suffix(game.decidedBy)}
+                          {suffixes[game.decidedBy ?? ""] ?? ""}
                         </span>
                       </a>
                       <a
@@ -282,7 +271,7 @@ const sourceUrl =
                 href: `/spelare/${row.playerExternalId}`,
                 name: row.playerName,
                 subtitle: row.clubName,
-                value: board.value(row),
+                value: row[board.metric],
               }))}
             />
           ))}
@@ -297,41 +286,27 @@ const sourceUrl =
           <Table className="text-sm">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="tracking-wider uppercase">
-                  Spelare
-                </TableHead>
-                <TableHead className="hidden tracking-wider uppercase sm:table-cell">
-                  Lag
-                </TableHead>
-                <TableHead className="text-right tracking-wider uppercase">
-                  M
-                </TableHead>
-                {data.goalies.some((row) => row.shotsAgainst !== null) ? (
-                  <TableHead className="hidden text-right tracking-wider uppercase sm:table-cell">
-                    Skott
-                  </TableHead>
+                <TableHead className={th}>Spelare</TableHead>
+                <TableHead className={thSm}>Lag</TableHead>
+                <TableHead className={thRight}>M</TableHead>
+                {goalieHas.shots ? (
+                  <TableHead className={thSmRight}>Skott</TableHead>
                 ) : null}
-                {data.goalies.some((row) => row.goalsAgainst !== null) ? (
-                  <TableHead className="hidden text-right tracking-wider uppercase sm:table-cell">
-                    IM
-                  </TableHead>
+                {goalieHas.goals ? (
+                  <TableHead className={thSmRight}>IM</TableHead>
                 ) : null}
-                {data.goalies.some((row) => row.cleanSheets !== null) ? (
-                  <TableHead className="text-right tracking-wider uppercase">
-                    Nollspel
-                  </TableHead>
+                {goalieHas.cleanSheets ? (
+                  <TableHead className={thRight}>Nollspel</TableHead>
                 ) : null}
-                {data.goalies.some((row) => row.savePercentage !== null) ? (
-                  <TableHead className="text-right tracking-wider uppercase">
-                    Räddning %
-                  </TableHead>
+                {goalieHas.savePercentage ? (
+                  <TableHead className={thRight}>Räddning %</TableHead>
                 ) : null}
               </TableRow>
             </TableHeader>
             <TableBody>
               {data.goalies.map((row) => (
                 <TableRow>
-                  <TableCell className="py-2.5">
+                  <TableCell className={td}>
                     <a
                       href={`/spelare/${row.playerExternalId}`}
                       class="hover:underline"
@@ -345,22 +320,20 @@ const sourceUrl =
                   <TableCell className="hidden py-2.5 text-muted-foreground sm:table-cell">
                     {row.clubName}
                   </TableCell>
-                  <TableCell className="py-2.5 text-right tabular-nums">
-                    {row.matches}
-                  </TableCell>
-                  <TableCell className="hidden py-2.5 text-right tabular-nums sm:table-cell">
+                  <TableCell className={tdRight}>{row.matches}</TableCell>
+                  <TableCell className={tdSmRight}>
                     {row.shotsAgainst ?? "-"}
                   </TableCell>
-                  <TableCell className="hidden py-2.5 text-right tabular-nums sm:table-cell">
+                  <TableCell className={tdSmRight}>
                     {row.goalsAgainst ?? "-"}
                   </TableCell>
                   {row.cleanSheets !== null || row.savePercentage !== null ? (
-                    <TableCell className="py-2.5 text-right tabular-nums">
+                    <TableCell className={tdRight}>
                       {row.cleanSheets ?? "-"}
                     </TableCell>
                   ) : null}
                   {row.savePercentage !== null ? (
-                    <TableCell className="py-2.5 text-right font-semibold tabular-nums">
+                    <TableCell className={tdStrong}>
                       {row.savePercentage.toFixed(2)}
                     </TableCell>
                   ) : null}

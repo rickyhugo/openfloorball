@@ -21,81 +21,58 @@ const q = (params.get("q") ?? "").trim()
 
 function levelOf(name: string) {
   if (/^SSL/i.test(name)) return { key: "ssl", label: "SSL", rank: 0 }
-  const division = name.match(/Div(?:ision)?\.?\s*([1-9])/i)
-  if (division) {
+  const division = name.match(/Div(?:ision)?\.?\s*([1-9])/i)?.[1]
+  if (division)
     return {
-      key: `div${division[1]}`,
-      label: `Division ${division[1]}`,
-      rank: 10 + Number(division[1]),
+      key: `div${division}`,
+      label: `Division ${division}`,
+      rank: 10 + Number(division),
     }
-  }
   if (/Allsvenskan/i.test(name))
     return { key: "allsvenskan", label: "Allsvenskan", rank: 1 }
   return { key: "ovrigt", label: "Övrigt", rank: 50 }
 }
 
-function href(next: {
-  land?: string
-  kon?: string
-  niva?: string
-  q?: string
-}) {
-  const query = new URLSearchParams()
-  const values = {
-    land: next.land ?? land,
-    kon: next.kon ?? kon,
-    niva: next.niva ?? niva,
-    q: next.q ?? q,
+function href(next: Record<string, string>) {
+  const query = new URLSearchParams({ land, kon, niva, q, ...next })
+  for (const key of ["land", "kon", "niva", "q"]) {
+    if (!query.get(key)) query.delete(key)
   }
-  for (const [key, value] of Object.entries(values)) {
-    if (value) query.set(key, value)
-  }
-  const search = query.toString()
-  return search ? `/serier?${search}` : "/serier"
+  return query.size ? `/serier?${query}` : "/serier"
 }
 
-const countryRows = countries.filter((row) => !land || row.id === land)
 const byCountry = current.filter((row) => !land || row.countryId === land)
 const byGender = byCountry.filter((row) => !kon || row.gender === kon)
+const needle = q.toLowerCase()
 const filtered = byGender.filter(
   (row) =>
     (!niva || levelOf(row.name).key === niva) &&
-    (!q || row.name.toLowerCase().includes(q.toLowerCase()))
+    (!q || row.name.toLowerCase().includes(needle))
 )
+const itemsByCountry = Map.groupBy(filtered, (row) => row.countryId)
 
-const levels = new Map<
-  string,
-  { label: string; rank: number; items: typeof filtered }
->()
-for (const row of byGender) {
-  const level = levelOf(row.name)
-  const group = levels.get(level.key) ?? {
-    label: level.label,
-    rank: level.rank,
-    items: [],
-  }
-  group.items.push(row)
-  levels.set(level.key, group)
+const levels = Map.groupBy(byGender, (row) => levelOf(row.name).key)
+const levelOrder = [...levels.values()]
+  .map((items) => ({ ...levelOf(items[0].name), items }))
+  .sort((a, b) => a.rank - b.rank)
+
+const GENDER_LABELS: Record<string, string> = {
+  men: "Herrar",
+  women: "Damer",
+  mixed: "Mixat",
 }
-const levelOrder = [...levels.entries()].sort((a, b) => a[1].rank - b[1].rank)
-
-function genderLabel(gender: string) {
-  if (gender === "men") return "Herrar"
-  if (gender === "women") return "Damer"
-  if (gender === "mixed") return "Mixat"
-  return null
-}
-
 const selectedCountry = countries.find((row) => row.id === land)
 const genders = [
   { key: "", label: "Alla" },
-  { key: "men", label: "Herrar" },
-  { key: "women", label: "Damer" },
-  { key: "mixed", label: "Mixat" },
+  ...Object.entries(GENDER_LABELS).map(([key, label]) => ({ key, label })),
 ].filter(
-  (gender) =>
-    gender.key !== "mixed" || byCountry.some((row) => row.gender === "mixed")
+  ({ key }) =>
+    key !== "mixed" || byCountry.some((row) => row.gender === "mixed")
 )
+
+const pill =
+  "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors"
+const pillActive = "border-foreground bg-foreground text-background"
 ---
 
 <Layout
@@ -109,7 +86,7 @@ const genders = [
       </h1>
       <p class="mt-2 text-sm text-muted-foreground">
         {filtered.length} serier
-        {countryRows.length > 1 ? ` i ${countryRows.length} länder` : ""}
+        {!land && countries.length > 1 ? ` i ${countries.length} länder` : ""}
       </p>
     </header>
 
@@ -145,12 +122,7 @@ const genders = [
         </span>
         <a
           href={href({ land: "", niva: "" })}
-          class:list={[
-            "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
-            !land
-              ? "border-foreground bg-foreground text-background"
-              : "hover:bg-muted",
-          ]}
+          class:list={[pill, !land ? pillActive : "hover:bg-muted"]}
         >
           Alla
         </a>
@@ -158,10 +130,8 @@ const genders = [
           <a
             href={href({ land: country.id, niva: "" })}
             class:list={[
-              "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
-              land === country.id
-                ? "border-foreground bg-foreground text-background"
-                : "hover:bg-muted",
+              pill,
+              land === country.id ? pillActive : "hover:bg-muted",
             ]}
           >
             {country.name}
@@ -193,84 +163,72 @@ const genders = [
         </span>
         <a
           href={href({ niva: "" })}
-          class:list={[
-            "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
-            !niva
-              ? "border-foreground bg-foreground text-background"
-              : "hover:bg-muted",
-          ]}
+          class:list={[pill, !niva ? pillActive : "hover:bg-muted"]}
         >
           Alla
         </a>
-        {levelOrder.map(([key, group]) => (
+        {levelOrder.map((level) => (
           <a
-            href={href({ niva: key })}
+            href={href({ niva: level.key })}
             class:list={[
-              "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
-              niva === key
-                ? "border-foreground bg-foreground text-background"
-                : "hover:bg-muted",
+              pill,
+              niva === level.key ? pillActive : "hover:bg-muted",
             ]}
           >
-            {group.label}
-            <span class="opacity-60">{group.items.length}</span>
+            {level.label}
+            <span class="opacity-60">{level.items.length}</span>
           </a>
         ))}
       </div>
     </section>
 
     {filtered.length > 0 ? (
-      countries
-        .filter((country) =>
-          filtered.some((row) => row.countryId === country.id)
-        )
-        .map((country) => {
-          const items = filtered.filter((row) => row.countryId === country.id)
-          return (
-            <section class="mt-10">
-              <div class="flex items-baseline justify-between gap-4 border-b pb-2">
-                <h2 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                  {country.name}
-                </h2>
-                <span class="text-xs text-muted-foreground">
-                  {items.length}
-                </span>
-              </div>
-              <ul class="mt-2 divide-y border-y">
-                {items.map((item) => {
-                  const gender = genderLabel(item.gender)
-                  const region =
-                    item.regionName && item.regionName !== "Svenska IBF"
-                      ? item.regionName
-                      : null
-                  return (
-                    <li>
-                      <a
-                        href={`/serie/${item.externalId}`}
-                        class="flex min-w-0 items-center justify-between gap-3 px-1 py-2.5 text-sm transition-colors hover:bg-muted/50"
-                      >
-                        <span class="min-w-0">
-                          <span class="block truncate font-medium">
-                            {item.name}
-                          </span>
-                          <span class="block truncate text-xs text-muted-foreground">
-                            {region ? `${region} · ` : ""}
-                            {levelOf(item.name).label}
-                          </span>
+      countries.map((country) => {
+        const items = itemsByCountry.get(country.id)
+        if (!items) return null
+        return (
+          <section class="mt-10">
+            <div class="flex items-baseline justify-between gap-4 border-b pb-2">
+              <h2 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                {country.name}
+              </h2>
+              <span class="text-xs text-muted-foreground">{items.length}</span>
+            </div>
+            <ul class="mt-2 divide-y border-y">
+              {items.map((item) => {
+                const gender = GENDER_LABELS[item.gender] ?? null
+                const region =
+                  item.regionName && item.regionName !== "Svenska IBF"
+                    ? item.regionName
+                    : null
+                return (
+                  <li>
+                    <a
+                      href={`/serie/${item.externalId}`}
+                      class="flex min-w-0 items-center justify-between gap-3 px-1 py-2.5 text-sm transition-colors hover:bg-muted/50"
+                    >
+                      <span class="min-w-0">
+                        <span class="block truncate font-medium">
+                          {item.name}
                         </span>
-                        {gender && !/Herrar|Damer/i.test(item.name) ? (
-                          <Badge variant="outline" className="shrink-0">
-                            {gender}
-                          </Badge>
-                        ) : null}
-                      </a>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          )
-        })
+                        <span class="block truncate text-xs text-muted-foreground">
+                          {region ? `${region} · ` : ""}
+                          {levelOf(item.name).label}
+                        </span>
+                      </span>
+                      {gender && !/Herrar|Damer/i.test(item.name) ? (
+                        <Badge variant="outline" className="shrink-0">
+                          {gender}
+                        </Badge>
+                      ) : null}
+                    </a>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )
+      })
     ) : (
       <p class="mt-10 text-sm text-muted-foreground">
         Inga serier matchar filtret.

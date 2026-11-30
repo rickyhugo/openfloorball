@@ -12,6 +12,20 @@ import { cn } from "@/lib/utils"
 
 type Filter = "all" | "goals" | "penalties" | "other"
 
+const MATCHERS: Record<Filter, (event: LiveEvent) => boolean> = {
+  all: () => true,
+  goals: (event) => event.kind === "goal",
+  penalties: (event) => event.kind === "penalty",
+  other: (event) => event.kind !== "goal" && event.kind !== "penalty",
+}
+
+const FILTER_TABS: Array<{ key: Filter; label: string }> = [
+  { key: "all", label: "Alla" },
+  { key: "goals", label: "Mål" },
+  { key: "penalties", label: "Utvisningar" },
+  { key: "other", label: "Övrigt" },
+]
+
 function eventIcon(event: LiveEvent) {
   if (event.kind === "goal") return <Target weight="fill" />
   if (event.kind === "penalty") return <WarningCircle weight="fill" />
@@ -99,20 +113,12 @@ export function MatchTimeline({ match }: { match: LiveMatch }) {
 
   const counts = {
     all: events.length,
-    goals: events.filter((event) => event.kind === "goal").length,
-    penalties: events.filter((event) => event.kind === "penalty").length,
-    other: events.filter(
-      (event) => event.kind !== "goal" && event.kind !== "penalty"
-    ).length,
+    goals: events.filter(MATCHERS.goals).length,
+    penalties: events.filter(MATCHERS.penalties).length,
+    other: events.filter(MATCHERS.other).length,
   }
 
-  const visible = events.filter((event) => {
-    if (filter === "goals") return event.kind === "goal"
-    if (filter === "penalties") return event.kind === "penalty"
-    if (filter === "other")
-      return event.kind !== "goal" && event.kind !== "penalty"
-    return true
-  })
+  const visible = events.filter(MATCHERS[filter])
 
   const groups = new Map<
     number,
@@ -130,12 +136,6 @@ export function MatchTimeline({ match }: { match: LiveMatch }) {
   }
 
   const latestId = match.status === "live" ? visible.at(-1)?.id : undefined
-  const filters: Array<{ key: Filter; label: string }> = [
-    { key: "all", label: "Alla" },
-    { key: "goals", label: "Mål" },
-    { key: "penalties", label: "Utvisningar" },
-    { key: "other", label: "Övrigt" },
-  ]
 
   return (
     <Card className="mt-6">
@@ -144,7 +144,7 @@ export function MatchTimeline({ match }: { match: LiveMatch }) {
           <CardTitle className="font-heading text-xl">Händelser</CardTitle>
           {match.status !== "upcoming" && events.length > 0 ? (
             <div className="flex flex-wrap gap-1">
-              {filters.map((item) => (
+              {FILTER_TABS.map((item) => (
                 <button
                   key={item.key}
                   type="button"

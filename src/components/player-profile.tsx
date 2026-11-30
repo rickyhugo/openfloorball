@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/table"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
+import { cn } from "@/lib/utils"
 
 type PlayerRow = {
   competitionName: string
@@ -71,12 +72,7 @@ function sum(values: Array<number | null>) {
   return values.reduce<number>((total, value) => total + (value ?? 0), 0)
 }
 
-type StatGroup = {
-  key: string
-  seasonLabel: string
-  leagueKey: string
-  leagueLabel: string
-  teams: Set<string>
+type StatValues = {
   matches: number
   goals: number
   assists: number
@@ -89,15 +85,28 @@ type StatGroup = {
   goalsAgainst: number
 }
 
-type GoalieTotals = {
-  matches: number
-  shotsAgainst: number
-  goalsAgainst: number
-  savePercentage: number | null
+type StatGroup = StatValues & {
+  key: string
+  seasonLabel: string
+  leagueLabel: string
+  teams: Set<string>
+}
+
+const EMPTY_STATS: StatValues = {
+  matches: 0,
+  goals: 0,
+  assists: 0,
+  points: 0,
+  penaltyMinutes: 0,
+  plusMinus: 0,
+  shots: 0,
+  goalieMatches: 0,
+  shotsAgainst: 0,
+  goalsAgainst: 0,
 }
 
 function savePercentage(
-  goalie: Pick<GoalieTotals, "shotsAgainst" | "goalsAgainst">
+  goalie: Pick<StatValues, "shotsAgainst" | "goalsAgainst">
 ) {
   if (!goalie.shotsAgainst) return null
   return (
@@ -154,7 +163,10 @@ function StatGrid({
 }) {
   return (
     <dl
-      className={`grid grid-cols-2 gap-2 ${columns === 4 ? "sm:grid-cols-4" : "sm:grid-cols-5"}`}
+      className={cn(
+        "grid grid-cols-2 gap-2",
+        columns === 4 ? "sm:grid-cols-4" : "sm:grid-cols-5"
+      )}
     >
       {items.map((item) => (
         <div key={item.label} className="border px-4 py-3">
@@ -170,6 +182,25 @@ function StatGrid({
   )
 }
 
+type Column = {
+  label: string
+  value: (row: StatValues) => React.ReactNode
+  hidden?: boolean
+  strong?: boolean
+}
+
+function statHeadClass(column: Column) {
+  return cn("text-right", column.hidden && "hidden sm:table-cell")
+}
+
+function statCellClass(column: Column, strong = column.strong) {
+  return cn(
+    "text-right tabular-nums",
+    column.hidden && "hidden sm:table-cell",
+    strong && "font-semibold"
+  )
+}
+
 function BreakdownTable({
   groups,
   goalie = false,
@@ -182,31 +213,47 @@ function BreakdownTable({
   showShots?: boolean
 }) {
   if (groups.length === 0) return null
-  const totals = groups.reduce(
-    (total, group) => ({
-      matches: total.matches + (goalie ? group.goalieMatches : group.matches),
-      goals: total.goals + group.goals,
-      assists: total.assists + group.assists,
-      points: total.points + group.points,
-      penaltyMinutes: total.penaltyMinutes + group.penaltyMinutes,
-      plusMinus: total.plusMinus + group.plusMinus,
-      shots: total.shots + group.shots,
-      shotsAgainst: total.shotsAgainst + group.shotsAgainst,
-      goalsAgainst: total.goalsAgainst + group.goalsAgainst,
-    }),
-    {
-      matches: 0,
-      goals: 0,
-      assists: 0,
-      points: 0,
-      penaltyMinutes: 0,
-      plusMinus: 0,
-      shots: 0,
-      shotsAgainst: 0,
-      goalsAgainst: 0,
-    }
-  )
-  const percentage = savePercentage(totals)
+  const totals: StatValues = {
+    matches: sum(groups.map((group) => group.matches)),
+    goals: sum(groups.map((group) => group.goals)),
+    assists: sum(groups.map((group) => group.assists)),
+    points: sum(groups.map((group) => group.points)),
+    penaltyMinutes: sum(groups.map((group) => group.penaltyMinutes)),
+    plusMinus: sum(groups.map((group) => group.plusMinus)),
+    shots: sum(groups.map((group) => group.shots)),
+    goalieMatches: sum(groups.map((group) => group.goalieMatches)),
+    shotsAgainst: sum(groups.map((group) => group.shotsAgainst)),
+    goalsAgainst: sum(groups.map((group) => group.goalsAgainst)),
+  }
+  const columns: Column[] = [
+    { label: "M", value: (row) => (goalie ? row.goalieMatches : row.matches) },
+  ]
+  if (goalie) {
+    columns.push(
+      { label: "Skott", hidden: true, value: (row) => row.shotsAgainst },
+      { label: "IM", hidden: true, value: (row) => row.goalsAgainst },
+      {
+        label: "Räddning %",
+        strong: true,
+        value: (row) => savePercentage(row)?.toFixed(2) ?? "-",
+      }
+    )
+  } else {
+    columns.push(
+      { label: "Mål", value: (row) => row.goals },
+      { label: "Ass", hidden: true, value: (row) => row.assists },
+      { label: "P", strong: true, value: (row) => row.points },
+      { label: "Utv", hidden: true, value: (row) => row.penaltyMinutes }
+    )
+    if (showPlusMinus)
+      columns.push({
+        label: "+/-",
+        hidden: true,
+        value: (row) => row.plusMinus,
+      })
+    if (showShots)
+      columns.push({ label: "Skott", hidden: true, value: (row) => row.shots })
+  }
 
   return (
     <div className="overflow-x-auto">
@@ -216,39 +263,11 @@ function BreakdownTable({
             <TableHead>Säsong</TableHead>
             <TableHead>Serie</TableHead>
             <TableHead className="hidden sm:table-cell">Lag</TableHead>
-            <TableHead className="text-right">M</TableHead>
-            {goalie ? (
-              <>
-                <TableHead className="hidden text-right sm:table-cell">
-                  Skott
-                </TableHead>
-                <TableHead className="hidden text-right sm:table-cell">
-                  IM
-                </TableHead>
-                <TableHead className="text-right">Räddning %</TableHead>
-              </>
-            ) : (
-              <>
-                <TableHead className="text-right">Mål</TableHead>
-                <TableHead className="hidden text-right sm:table-cell">
-                  Ass
-                </TableHead>
-                <TableHead className="text-right">P</TableHead>
-                <TableHead className="hidden text-right sm:table-cell">
-                  Utv
-                </TableHead>
-                {showPlusMinus ? (
-                  <TableHead className="hidden text-right sm:table-cell">
-                    +/-
-                  </TableHead>
-                ) : null}
-                {showShots ? (
-                  <TableHead className="hidden text-right sm:table-cell">
-                    Skott
-                  </TableHead>
-                ) : null}
-              </>
-            )}
+            {columns.map((column) => (
+              <TableHead key={column.label} className={statHeadClass(column)}>
+                {column.label}
+              </TableHead>
+            ))}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -269,47 +288,11 @@ function BreakdownTable({
               >
                 {[...group.teams].join(", ")}
               </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {goalie ? group.goalieMatches : group.matches}
-              </TableCell>
-              {goalie ? (
-                <>
-                  <TableCell className="hidden text-right tabular-nums sm:table-cell">
-                    {group.shotsAgainst}
-                  </TableCell>
-                  <TableCell className="hidden text-right tabular-nums sm:table-cell">
-                    {group.goalsAgainst}
-                  </TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">
-                    {savePercentage(group)?.toFixed(2) ?? "-"}
-                  </TableCell>
-                </>
-              ) : (
-                <>
-                  <TableCell className="text-right tabular-nums">
-                    {group.goals}
-                  </TableCell>
-                  <TableCell className="hidden text-right tabular-nums sm:table-cell">
-                    {group.assists}
-                  </TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">
-                    {group.points}
-                  </TableCell>
-                  <TableCell className="hidden text-right tabular-nums sm:table-cell">
-                    {group.penaltyMinutes}
-                  </TableCell>
-                  {showPlusMinus ? (
-                    <TableCell className="hidden text-right tabular-nums sm:table-cell">
-                      {group.plusMinus}
-                    </TableCell>
-                  ) : null}
-                  {showShots ? (
-                    <TableCell className="hidden text-right tabular-nums sm:table-cell">
-                      {group.shots}
-                    </TableCell>
-                  ) : null}
-                </>
-              )}
+              {columns.map((column) => (
+                <TableCell key={column.label} className={statCellClass(column)}>
+                  {column.value(group)}
+                </TableCell>
+              ))}
             </TableRow>
           ))}
           {groups.length > 1 ? (
@@ -317,47 +300,14 @@ function BreakdownTable({
               <TableCell className="font-semibold">Totalt</TableCell>
               <TableCell />
               <TableCell className="hidden sm:table-cell" />
-              <TableCell className="text-right font-semibold tabular-nums">
-                {totals.matches}
-              </TableCell>
-              {goalie ? (
-                <>
-                  <TableCell className="hidden text-right font-semibold tabular-nums sm:table-cell">
-                    {totals.shotsAgainst}
-                  </TableCell>
-                  <TableCell className="hidden text-right font-semibold tabular-nums sm:table-cell">
-                    {totals.goalsAgainst}
-                  </TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">
-                    {percentage?.toFixed(2) ?? "-"}
-                  </TableCell>
-                </>
-              ) : (
-                <>
-                  <TableCell className="text-right font-semibold tabular-nums">
-                    {totals.goals}
-                  </TableCell>
-                  <TableCell className="hidden text-right font-semibold tabular-nums sm:table-cell">
-                    {totals.assists}
-                  </TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">
-                    {totals.points}
-                  </TableCell>
-                  <TableCell className="hidden text-right font-semibold tabular-nums sm:table-cell">
-                    {totals.penaltyMinutes}
-                  </TableCell>
-                  {showPlusMinus ? (
-                    <TableCell className="hidden text-right font-semibold tabular-nums sm:table-cell">
-                      {totals.plusMinus}
-                    </TableCell>
-                  ) : null}
-                  {showShots ? (
-                    <TableCell className="hidden text-right font-semibold tabular-nums sm:table-cell">
-                      {totals.shots}
-                    </TableCell>
-                  ) : null}
-                </>
-              )}
+              {columns.map((column) => (
+                <TableCell
+                  key={column.label}
+                  className={statCellClass(column, true)}
+                >
+                  {column.value(totals)}
+                </TableCell>
+              ))}
             </TableRow>
           ) : null}
         </TableBody>
@@ -448,21 +398,11 @@ export function PlayerProfile({
       const group =
         map.get(key) ??
         ({
+          ...EMPTY_STATS,
           key,
           seasonLabel: row.seasonLabel,
-          leagueKey: leagueKey(row),
           leagueLabel: leagueLabels.get(leagueKey(row)) ?? row.competitionName,
           teams: new Set<string>(),
-          matches: 0,
-          goals: 0,
-          assists: 0,
-          points: 0,
-          penaltyMinutes: 0,
-          plusMinus: 0,
-          shots: 0,
-          goalieMatches: 0,
-          shotsAgainst: 0,
-          goalsAgainst: 0,
         } satisfies StatGroup)
       group.teams.add(row.teamName)
       if (goalie) {
@@ -490,28 +430,21 @@ export function PlayerProfile({
   const skaterGroups = groupsFor(skaterRows, false)
   const goalieGroups = groupsFor(goalieRows, true)
 
+  const hasLeague = (seasonLabel: string, key: string) =>
+    rows.some(
+      (row) => row.seasonLabel === seasonLabel && leagueKey(row) === key
+    )
+
   function changeSeason(value: string) {
     setSeason(value)
-    if (
-      value !== ALL &&
-      league !== ALL &&
-      !rows.some(
-        (row) => row.seasonLabel === value && leagueKey(row) === league
-      )
-    ) {
+    if (value !== ALL && league !== ALL && !hasLeague(value, league)) {
       setLeague(ALL)
     }
   }
 
   function changeLeague(value: string) {
     setLeague(value)
-    if (
-      value !== ALL &&
-      season !== ALL &&
-      !rows.some(
-        (row) => row.seasonLabel === season && leagueKey(row) === value
-      )
-    ) {
+    if (value !== ALL && season !== ALL && !hasLeague(season, value)) {
       setSeason(ALL)
     }
   }

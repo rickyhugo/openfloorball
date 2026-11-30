@@ -79,7 +79,7 @@ const STATEMENTS = [
   "analyze search_document",
 ]
 
-export function searchClient() {
+function searchClient() {
   return neon(process.env.DATABASE_URL ?? "")
 }
 
@@ -91,14 +91,12 @@ export async function ensureSearch() {
 }
 
 export async function refreshSearch() {
-  const sql = searchClient()
-  await sql.query("refresh materialized view concurrently search_document")
+  await searchClient().query(
+    "refresh materialized view concurrently search_document"
+  )
 }
 
 export async function rebuildSearch() {
-  const sql = searchClient()
-  await sql.query("drop materialized view if exists search_document")
-  for (const statement of STATEMENTS) {
-    await sql.query(statement)
-  }
+  await searchClient().query("drop materialized view if exists search_document")
+  await ensureSearch()
 }

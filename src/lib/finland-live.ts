@@ -1,12 +1,12 @@
 import { load } from "cheerio"
 import type {
   LiveEvent,
-  LiveEventKind,
   LiveMatch,
   LiveMatches,
   LiveMatchSummary,
   LiveStatus,
 } from "./live-types"
+import { compareLiveMatches, liveDateKey } from "./live-types"
 
 // F-Liiga serves live data behind a WPSplash cookie. Use it when set, and otherwise read the public pages through Jina.
 const BASE = "https://fliiga.com"
@@ -101,15 +101,6 @@ function number(value: string) {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-function dateKey(value: Date, timeZone: string) {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(value)
-}
-
 function timeLabel(value: Date) {
   return new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Europe/Helsinki",
@@ -163,29 +154,21 @@ function parseCard(
   }
 }
 
-const scheduleCache = new Map<Gender, { at: number; html: string }>()
+const scheduleCache = new Map<Gender, { at: number; cards: FinlandCard[] }>()
 const cardCache = new Map<string, FinlandCard>()
 
 async function loadSchedule(gender: Gender) {
   const cached = scheduleCache.get(gender)
-  if (cached && Date.now() - cached.at < 5_000) return cached.html
-  const html = await fetchHtml(`${BASE}/en/matches/${gender}/`)
-  scheduleCache.set(gender, { at: Date.now(), html })
-  const $ = load(html)
-  $(".match-card").each((_, element) => {
-    const parsed = parseCard($, $(element), gender)
-    if (parsed) cardCache.set(parsed.id, parsed)
-  })
-  return html
-}
-
-function cardsFrom(html: string, gender: Gender) {
-  const $ = load(html)
+  if (cached && Date.now() - cached.at < 5_000) return cached.cards
+  const $ = load(await fetchHtml(`${BASE}/en/matches/${gender}/`))
   const cards: FinlandCard[] = []
   $(".match-card").each((_, element) => {
-    const parsed = parseCard($, $(element), gender)
-    if (parsed) cards.push(parsed)
+    const card = parseCard($, $(element), gender)
+    if (!card) return
+    cards.push(card)
+    cardCache.set(card.id, card)
   })
+  scheduleCache.set(gender, { at: Date.now(), cards })
   return cards
 }
 
@@ -305,34 +288,29 @@ function applyLiveData(
   }
 }
 
-async function listGender(gender: Gender) {
-  const html = await loadSchedule(gender)
-  return cardsFrom(html, gender)
-}
-
 let listCache: { at: number; value: LiveMatches } | null = null
 
 export async function getFinlandLiveMatches(): Promise<LiveMatches> {
   if (listCache && Date.now() - listCache.at < 30_000) return listCache.value
   const cards = (
-    await Promise.all([listGender("men"), listGender("women")])
+    await Promise.all([loadSchedule("men"), loadSchedule("women")])
   ).flat()
-  const today = dateKey(new Date(), "Europe/Helsinki")
+  const today = liveDateKey(new Date(), "Europe/Helsinki")
   const now = Date.now()
-  const candidates = cards.filter((match) => {
-    if (match.status === "live") return true
-    if (!match.startsAt) return false
-    if (dateKey(new Date(match.startsAt), "Europe/Helsinki") === today)
-      return true
-    return Math.abs(new Date(match.startsAt).getTime() - now) < 6 * 60 * 60_000
+  const candidates = cards.filter((card) => {
+    if (card.status === "live") return true
+    if (!card.startsAt) return false
+    if (liveDateKey(card.startsAt, "Europe/Helsinki") === today) return true
+    const startsAt = new Date(card.startsAt).getTime()
+    return Math.abs(startsAt - now) < 6 * 60 * 60_000
   })
   const matches = (
     await Promise.all(
       candidates.map(async (card) => {
-        const started =
-          card.startsAt &&
-          new Date(card.startsAt).getTime() <= now &&
-          now - new Date(card.startsAt).getTime() < 5 * 60 * 60_000
+        const startsAt = card.startsAt
+          ? new Date(card.startsAt).getTime()
+          : Number.NaN
+        const started = startsAt <= now && now - startsAt < 5 * 60 * 60_000
         const data =
           card.status === "live" || started
             ? await fetchLiveData(card.id)
@@ -340,18 +318,7 @@ export async function getFinlandLiveMatches(): Promise<LiveMatches> {
         return toSummary(applyLiveData(card, data))
       })
     )
-  ).sort((a, b) => {
-    const rank: Record<LiveStatus, number> = {
-      live: 0,
-      upcoming: 1,
-      finished: 2,
-      cancelled: 3,
-    }
-    if (rank[a.status] !== rank[b.status])
-      return rank[a.status] - rank[b.status]
-    if (a.status === "finished") return b.startsAt.localeCompare(a.startsAt)
-    return a.startsAt.localeCompare(b.startsAt)
-  })
+  ).sort(compareLiveMatches)
   const value = { date: today, matches }
   listCache = { at: Date.now(), value }
   return value
@@ -364,16 +331,13 @@ function penaltyLabel(classes: string, text: string) {
   return "Utvisning 2 min"
 }
 
-function normalizeEvents(html: string): LiveEvent[] {
-  const $ = load(html)
+function normalizeEvents($: ReturnType<typeof load>): LiveEvent[] {
   const events: Array<{ event: LiveEvent; sort: number }> = []
   $(".match-event").each((index, element) => {
     const node = $(element)
     const classes = node.attr("class") ?? ""
     const goal = classes.includes("event-maali")
     const penalty = /event-\d+min/.test(classes)
-    const timeText = node.find(".event-time .time").text().trim()
-    const match = timeText.match(/(\d+):(\d+)/)
     const descText = node.find(".event-time .desc").text().trim()
     const periodStart = classes.includes("event-jaksoalkoi")
     const periodEnd = classes.includes("event-jaksoloppui")
@@ -401,18 +365,24 @@ function normalizeEvents(html: string): LiveEvent[] {
       })
       return
     }
+    const clock = node
+      .find(".event-time .time")
+      .text()
+      .trim()
+      .match(/(\d+):(\d+)/)
+    if (!clock) return
+    const totalMinutes = Number(clock[1])
+    const seconds = Number(clock[2])
+    const period = Math.floor(totalMinutes / 20) + 1
+    const minuteInPeriod = totalMinutes - (period - 1) * 20
+    const time = `${minuteInPeriod}:${String(seconds).padStart(2, "0")}`
     if (!goal && !penalty) {
       const title = node
         .find(".event-home .title, .event-away .title")
         .first()
         .text()
         .trim()
-      if (!/goalkeeper|maalivahti/i.test(title) || !match) return
-      const totalMinutes = Number(match[1])
-      const seconds = Number(match[2])
-      const period = Math.floor(totalMinutes / 20) + 1
-      const minuteInPeriod = totalMinutes - (period - 1) * 20
-      const side = node.find(".event-home .title").length > 0 ? "home" : "away"
+      if (!/goalkeeper|maalivahti/i.test(title)) return
       const detail = node
         .find(".event-home .desc, .event-away .desc")
         .first()
@@ -424,21 +394,16 @@ function normalizeEvents(html: string): LiveEvent[] {
           kind: "goalie",
           label: title,
           detail: detail || null,
-          team: side,
+          team: node.find(".event-home .title").length > 0 ? "home" : "away",
           period,
           periodName: `Period ${period}`,
-          time: `${minuteInPeriod}:${String(seconds).padStart(2, "0")}`,
+          time,
           score: null,
         },
         sort: totalMinutes * 60 + seconds,
       })
       return
     }
-    if (!match) return
-    const totalMinutes = Number(match[1])
-    const seconds = Number(match[2])
-    const period = Math.floor(totalMinutes / 20) + 1
-    const minuteInPeriod = totalMinutes - (period - 1) * 20
     const homeScorer = node.find(".event-home .scorer").length > 0
     const awayScorer = node.find(".event-away .scorer").length > 0
     const homeInfo =
@@ -481,16 +446,14 @@ function normalizeEvents(html: string): LiveEvent[] {
       .trim()
       .replace(/^\d+\s*min\s*/i, "")
       .replace(/^[\s-]+/, "")
-    const desc = node.find(".event-time .desc").text().trim()
-    const scoreMatch = desc.match(/(\d+)\s*-\s*(\d+)/)
+    const scoreMatch = descText.match(/(\d+)\s*-\s*(\d+)/)
     const score = scoreMatch
       ? { home: Number(scoreMatch[1]), away: Number(scoreMatch[2]) }
       : null
-    const kind: LiveEventKind = goal ? "goal" : "penalty"
     events.push({
       event: {
         id: `${index}-${totalMinutes}-${seconds}`,
-        kind,
+        kind: goal ? "goal" : "penalty",
         label: goal ? "Mål" : penaltyLabel(classes, node.text()),
         detail: goal
           ? [scorer, assist && `Assist: ${assist}`]
@@ -500,26 +463,13 @@ function normalizeEvents(html: string): LiveEvent[] {
         team,
         period,
         periodName: `Period ${period}`,
-        time: `${minuteInPeriod}:${String(seconds).padStart(2, "0")}`,
+        time,
         score,
       },
       sort: totalMinutes * 60 + seconds,
     })
   })
   return events.sort((a, b) => a.sort - b.sort).map(({ event }) => event)
-}
-
-function detailStatus(html: string, card: FinlandCard | undefined): LiveStatus {
-  if (card) return card.status
-  const $ = load(html)
-  const text = $(".match-status .status, .match-status")
-    .first()
-    .text()
-    .toLowerCase()
-  if (text.includes("live")) return "live"
-  if (text.includes("ft") || text.includes("played") || text.includes("slut"))
-    return "finished"
-  return "upcoming"
 }
 
 export async function getFinlandLiveMatch(id: string): Promise<LiveMatch> {
@@ -550,13 +500,11 @@ async function loadFinlandLiveMatch(id: string): Promise<LiveMatch> {
     fetchHtml(card.href),
     fetchLiveData(id),
   ])
-  const events = normalizeEvents(html)
   const $ = load(html)
+  const events = normalizeEvents($)
   const pageHome = number($(".match-scores .home-goals").first().text())
   const pageAway = number($(".match-scores .away-goals").first().text())
-  const status = liveData
-    ? statusFromLive(liveData.status)
-    : detailStatus(html, card)
+  const status = liveData ? statusFromLive(liveData.status) : card.status
   const homeScore = liveData ? Number(liveData.home_goals) : pageHome
   const awayScore = liveData ? Number(liveData.away_goals) : pageAway
   const last = events.at(-1)

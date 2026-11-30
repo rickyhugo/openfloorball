@@ -58,6 +58,7 @@ type BoardRow = {
   gender: string
   competitionName: string
   competitionExternalId: string
+  teamCount: number
   position: number
   teamExternalId: string
   teamName: string
@@ -72,7 +73,7 @@ export async function getLanding() {
   if (!season) return null
   const label = season.label
 
-  const latestGames = (await sql`
+  const gameRows = (await sql`
     with recent as (
       select g.external_id as "externalId", g.starts_at as "startsAt",
              g.home_score as "homeScore", g.away_score as "awayScore",
@@ -101,6 +102,10 @@ export async function getLanding() {
     order by "startsAt" desc
     limit 9
   `) as Array<LandingGame>
+  const latestGames = gameRows.map((game) => ({
+    ...game,
+    startsAt: new Date(game.startsAt),
+  }))
 
   const boardRows = (await sql`
     select c.country_id as "countryId", co.name as "countryName",
@@ -126,7 +131,7 @@ export async function getLanding() {
     where s.label = ${label}
       and tss.position <= 3
     order by c.country_id, c.gender, c.name, tss.position
-  `) as Array<BoardRow & { teamCount: number }>
+  `) as Array<BoardRow>
 
   const TOP_PATTERN: Record<string, RegExp> = {
     SE: /SSL/i,
@@ -139,44 +144,34 @@ export async function getLanding() {
   }
 
   const boards = new Map<string, LandingBoard>()
-  const boardGroups = new Map<string, Array<BoardRow & { teamCount: number }>>()
+  const groups = new Map<string, Map<string, BoardRow[]>>()
   for (const row of boardRows) {
     const key = `${row.countryId}|${row.gender}`
-    const group = boardGroups.get(key) ?? []
-    group.push(row)
-    boardGroups.set(key, group)
+    const competitions = groups.get(key) ?? new Map<string, BoardRow[]>()
+    const rows = competitions.get(row.competitionExternalId) ?? []
+    rows.push(row)
+    competitions.set(row.competitionExternalId, rows)
+    groups.set(key, competitions)
   }
-  for (const [key, rows] of boardGroups) {
+  for (const [key, competitions] of groups) {
     const [countryId, gender] = key.split("|")
+    const candidates = [...competitions.values()]
     const pattern = TOP_PATTERN[countryId]
-    const byCompetition = new Map<
-      string,
-      Array<BoardRow & { teamCount: number }>
-    >()
-    for (const row of rows) {
-      const group = byCompetition.get(row.competitionExternalId) ?? []
-      group.push(row)
-      byCompetition.set(row.competitionExternalId, group)
-    }
-    const candidates = [...byCompetition.values()]
     const best =
       (pattern
-        ? candidates.find((group) => pattern.test(group[0].competitionName))
+        ? candidates.find((rows) => pattern.test(rows[0].competitionName))
         : undefined) ??
-      candidates.sort((a, b) => b[0].teamCount - a[0].teamCount)[0]
-    if (!best) continue
-    const board =
-      boards.get(countryId) ??
-      ({
-        countryId,
-        countryName: best[0].countryName,
-      } satisfies LandingBoard)
+      candidates.toSorted((a, b) => b[0].teamCount - a[0].teamCount)[0]
+    const board: LandingBoard = boards.get(countryId) ?? {
+      countryId,
+      countryName: best[0].countryName,
+    }
     const boardKey = gender === "men" || gender === "women" ? gender : "other"
     board[boardKey] = {
       name: best[0].competitionName,
       externalId: best[0].competitionExternalId,
       standings: best
-        .sort((a, b) => a.position - b.position)
+        .toSorted((a, b) => a.position - b.position)
         .map((row) => ({
           position: row.position,
           teamExternalId: row.teamExternalId,
@@ -216,42 +211,33 @@ export async function getLanding() {
   for (const row of leaderRows) {
     const key = `${row.countryName}|${row.playerExternalId}`
     const current = combined.get(key)
-    if (!current) {
-      combined.set(key, { ...row })
-    } else {
+    if (current) {
       current.goals += row.goals
       current.assists += row.assists
       current.points += row.points
       current.penaltyMinutes += row.penaltyMinutes
+    } else {
+      combined.set(key, row)
     }
+  }
+
+  const byCountry = new Map<string, LandingLeader[]>()
+  for (const row of combined.values()) {
+    const rows = byCountry.get(row.countryName) ?? []
+    rows.push(row)
+    byCountry.set(row.countryName, rows)
   }
 
   const topByCountry = (
     metric: "goals" | "assists" | "points" | "penaltyMinutes"
   ) => {
-    const byCountry = new Map<string, LandingLeader[]>()
-    for (const row of combined.values()) {
-      const list = byCountry.get(row.countryName) ?? []
-      list.push(row)
-      byCountry.set(row.countryName, list)
-    }
+    const compare = (a: LandingLeader, b: LandingLeader) =>
+      b[metric] - a[metric] ||
+      b.points - a.points ||
+      a.playerName.localeCompare(b.playerName, "sv")
     return [...byCountry.values()]
-      .flatMap((rows) =>
-        rows
-          .sort(
-            (a, b) =>
-              b[metric] - a[metric] ||
-              b.points - a.points ||
-              a.playerName.localeCompare(b.playerName, "sv")
-          )
-          .slice(0, 2)
-      )
-      .sort(
-        (a, b) =>
-          b[metric] - a[metric] ||
-          b.points - a.points ||
-          a.playerName.localeCompare(b.playerName, "sv")
-      )
+      .flatMap((rows) => rows.sort(compare).slice(0, 2))
+      .sort(compare)
   }
 
   return {

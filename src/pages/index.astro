@@ -23,17 +23,13 @@ const data = await getLanding()
 if (!data) return Astro.redirect("/serier")
 
 const countries = await listCountries(data.seasonLabel)
-const countryNames = countries.map((country) => country.name).join(", ")
+const countryNames = countries.map(({ name }) => name).join(", ")
 const live = await getLiveMatches().catch(() => null)
 const dateFormat = new Intl.DateTimeFormat("sv-SE", {
   day: "numeric",
   month: "short",
   timeZone: "Europe/Stockholm",
 })
-
-function formatDate(value: Date | string) {
-  return dateFormat.format(value instanceof Date ? value : new Date(value))
-}
 
 const boards = new Map(data.boards.map((board) => [board.countryId, board]))
 const liveSource = (source: string) =>
@@ -43,28 +39,21 @@ const genders = [
   { key: "women" as const, label: "Damer" },
 ]
 const leaderboards = [
-  {
-    label: "Skytteliga",
-    rows: data.leaders.goals,
-    value: (leader: (typeof data.leaders.goals)[number]) => leader.goals,
-  },
-  {
-    label: "Assistliga",
-    rows: data.leaders.assists,
-    value: (leader: (typeof data.leaders.assists)[number]) => leader.assists,
-  },
-  {
-    label: "Poängliga",
-    rows: data.leaders.points,
-    value: (leader: (typeof data.leaders.points)[number]) => leader.points,
-  },
+  { label: "Skytteliga", rows: data.leaders.goals, metric: "goals" },
+  { label: "Assistliga", rows: data.leaders.assists, metric: "assists" },
+  { label: "Poängliga", rows: data.leaders.points, metric: "points" },
   {
     label: "Utvisningsliga",
     rows: data.leaders.penalties.filter((leader) => leader.penaltyMinutes > 0),
-    value: (leader: (typeof data.leaders.penalties)[number]) =>
-      leader.penaltyMinutes,
+    metric: "penaltyMinutes",
   },
-]
+] as const
+const actionLink =
+  "inline-flex h-7 shrink-0 items-center border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
+const sectionHeader = "flex items-baseline justify-between gap-4"
+const sectionTitle = "font-heading text-2xl font-semibold"
+const sectionLink =
+  "text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
 ---
 
 <Layout
@@ -76,28 +65,19 @@ const leaderboards = [
       title="OpenFloorball"
       description={`Tabeller, resultat och live från ${countryNames}.`}
     >
-      <a
-        href="/live"
-        class="inline-flex h-7 shrink-0 items-center border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
-      >
+      <a href="/live" class={actionLink}>
         Live
       </a>
-      <a
-        href="/serier"
-        class="inline-flex h-7 shrink-0 items-center border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
-      >
+      <a href="/serier" class={actionLink}>
         Alla serier
       </a>
     </PageHeader>
 
     {live && live.matches.length > 0 ? (
       <section class="mt-8">
-        <div class="flex items-baseline justify-between gap-4">
-          <h2 class="font-heading text-2xl font-semibold">Idag</h2>
-          <a
-            href="/live"
-            class="text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
-          >
+        <div class={sectionHeader}>
+          <h2 class={sectionTitle}>Idag</h2>
+          <a href="/live" class={sectionLink}>
             Alla live-matcher
           </a>
         </div>
@@ -108,12 +88,9 @@ const leaderboards = [
     ) : null}
 
     <section class="mt-8">
-      <div class="flex items-baseline justify-between gap-4">
-        <h2 class="font-heading text-2xl font-semibold">Länder</h2>
-        <a
-          href="/serier"
-          class="text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
-        >
+      <div class={sectionHeader}>
+        <h2 class={sectionTitle}>Länder</h2>
+        <a href="/serier" class={sectionLink}>
           Alla serier
         </a>
       </div>
@@ -207,12 +184,9 @@ const leaderboards = [
     </section>
 
     <section class="mt-10">
-      <div class="flex items-baseline justify-between gap-4">
-        <h2 class="font-heading text-2xl font-semibold">Senaste resultat</h2>
-        <a
-          href="/serier"
-          class="text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
-        >
+      <div class={sectionHeader}>
+        <h2 class={sectionTitle}>Senaste resultat</h2>
+        <a href="/serier" class={sectionLink}>
           Serier
         </a>
       </div>
@@ -248,7 +222,7 @@ const leaderboards = [
                   >
                     {game.competition}
                   </a>{" "}
-                  · {formatDate(game.startsAt)}
+                  · {dateFormat.format(new Date(game.startsAt))}
                 </span>
               </div>
             </li>
@@ -258,8 +232,8 @@ const leaderboards = [
     </section>
 
     <section class="mt-10">
-      <div class="flex items-baseline justify-between gap-4">
-        <h2 class="font-heading text-2xl font-semibold">Spelarstatistik</h2>
+      <div class={sectionHeader}>
+        <h2 class={sectionTitle}>Spelarstatistik</h2>
         <span class="text-xs text-muted-foreground">
           Toppserier · alla länder
         </span>
@@ -272,7 +246,7 @@ const leaderboards = [
               href: `/spelare/${leader.playerExternalId}`,
               name: leader.playerName,
               subtitle: `${leader.countryName} · ${shortLeagueName(leader.competitionName)}`,
-              value: board.value(leader),
+              value: leader[board.metric],
             }))}
           />
         ))}

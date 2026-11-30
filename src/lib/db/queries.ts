@@ -16,6 +16,26 @@ import {
   teamSeasonStat,
 } from "./schema"
 
+const homeTeam = alias(teamSeason, "home_team")
+const awayTeam = alias(teamSeason, "away_team")
+const homeClub = alias(club, "home_club")
+const awayClub = alias(club, "away_club")
+
+const gameFields = {
+  externalId: game.externalId,
+  round: game.round,
+  startsAt: game.startsAt,
+  status: game.status,
+  homeScore: game.homeScore,
+  awayScore: game.awayScore,
+  decidedBy: game.decidedBy,
+  venue: game.venue,
+  homeName: homeClub.name,
+  awayName: awayClub.name,
+  homeTeamExternalId: homeTeam.externalId,
+  awayTeamExternalId: awayTeam.externalId,
+}
+
 export async function listCompetitions() {
   const db = getDb()
   return db
@@ -85,26 +105,8 @@ export async function getCompetition(externalId: string) {
     .where(eq(teamSeasonStat.seasonId, record.seasonId))
     .orderBy(asc(teamSeasonStat.position))
 
-  const homeTeam = alias(teamSeason, "home_team")
-  const awayTeam = alias(teamSeason, "away_team")
-  const homeClub = alias(club, "home_club")
-  const awayClub = alias(club, "away_club")
-
   const games = await db
-    .select({
-      externalId: game.externalId,
-      round: game.round,
-      startsAt: game.startsAt,
-      status: game.status,
-      homeScore: game.homeScore,
-      awayScore: game.awayScore,
-      decidedBy: game.decidedBy,
-      venue: game.venue,
-      homeName: homeClub.name,
-      awayName: awayClub.name,
-      homeTeamExternalId: homeTeam.externalId,
-      awayTeamExternalId: awayTeam.externalId,
-    })
+    .select({ ...gameFields })
     .from(game)
     .innerJoin(homeTeam, eq(homeTeam.id, game.homeTeamSeasonId))
     .innerJoin(awayTeam, eq(awayTeam.id, game.awayTeamSeasonId))
@@ -268,25 +270,9 @@ export async function getTeam(
     )
     .orderBy(desc(playerCompetitionStat.points), asc(player.name))
 
-  const homeTeam = alias(teamSeason, "home_team")
-  const awayTeam = alias(teamSeason, "away_team")
-  const homeClub = alias(club, "home_club")
-  const awayClub = alias(club, "away_club")
-
   const games = await db
     .select({
-      externalId: game.externalId,
-      round: game.round,
-      startsAt: game.startsAt,
-      status: game.status,
-      homeScore: game.homeScore,
-      awayScore: game.awayScore,
-      decidedBy: game.decidedBy,
-      venue: game.venue,
-      homeName: homeClub.name,
-      awayName: awayClub.name,
-      homeTeamExternalId: homeTeam.externalId,
-      awayTeamExternalId: awayTeam.externalId,
+      ...gameFields,
       homeTeamSeasonId: game.homeTeamSeasonId,
     })
     .from(game)
@@ -305,16 +291,14 @@ export async function getTeam(
     )
     .orderBy(asc(game.startsAt))
 
-  const rosterWithPositions = await fillIbisPositions(
-    record.source,
-    roster,
-    record.teamExternalId
-  )
-
   return {
     ...record,
     standing: standing ?? null,
-    roster: rosterWithPositions,
+    roster: await fillIbisPositions(
+      record.source,
+      roster,
+      record.teamExternalId
+    ),
     games,
   }
 }
@@ -409,12 +393,3 @@ export async function listCountries(label: string) {
     .groupBy(country.id, country.name)
     .orderBy(asc(country.name))
 }
-
-export type CompetitionIndexRow = Awaited<
-  ReturnType<typeof listCompetitions>
->[number]
-export type CompetitionDetail = NonNullable<
-  Awaited<ReturnType<typeof getCompetition>>
->
-export type TeamDetail = NonNullable<Awaited<ReturnType<typeof getTeam>>>
-export type PlayerDetail = NonNullable<Awaited<ReturnType<typeof getPlayer>>>

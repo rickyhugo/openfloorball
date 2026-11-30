@@ -1,6 +1,11 @@
+import { pathToFileURL } from "node:url"
 import { load } from "cheerio"
 import {
   loadExternalLeague,
+  MONTHS,
+  normalizeSpacedName,
+  number,
+  seasonYear,
   type ExternalGame,
   type ExternalPlayer,
   type ExternalStanding,
@@ -80,42 +85,16 @@ const CATEGORIES: Category[] = [
   },
 ]
 
-// The live module parses the same pages for the match ticker.
-export function fcCategoryUrl(cc: string) {
-  return `${FBC}/category/${cc === "de" ? "" : `${cc}-`}${SEASON.ss}-regular-season.html`
-}
-
-function categoryExternalId(cc: string) {
+function categorySlug(cc: string) {
   return `${cc === "de" ? "" : `${cc}-`}${SEASON.ss}-regular-season`
 }
 
-export function normalizeFcName(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
+function categoryUrl(cc: string) {
+  return `${FBC}/category/${categorySlug(cc)}.html`
 }
 
-function number(value: string) {
-  const parsed = Number(value.replace(/[^0-9-]/g, ""))
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
-const MONTHS: Record<string, number> = {
-  Jan: 0,
-  Feb: 1,
-  Mar: 2,
-  Apr: 3,
-  May: 4,
-  Jun: 5,
-  Jul: 6,
-  Aug: 7,
-  Sep: 8,
-  Oct: 9,
-  Nov: 10,
-  Dec: 11,
+function playersUrl(category: string) {
+  return `${FBC}/category/${category}-players.html`
 }
 
 // Game dates render as "Sun 22 Nov" without a year. A European floorball
@@ -126,7 +105,7 @@ function fbcDateKey(value: string) {
   const day = Number(match[1])
   const month = MONTHS[match[2]]
   if (month === undefined) return null
-  const year = month >= 7 ? 2026 : 2027
+  const year = seasonYear(month)
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
 }
 
@@ -170,18 +149,17 @@ type FbcGameRow = {
   time: string
   finished: boolean
   decidedBy: "regulation" | "overtime" | "shootout"
-  home: string
-  away: string
+  homeId: string
+  awayId: string
   homeScore: number | null
   awayScore: number | null
   venue: string | null
 }
 
 type FbcCategory = {
-  url: string
   teams: ExternalTeam[]
-  // Normalized team name -> external id, shared by standings, games and
-  // the player table (which only carries plain team names).
+  // Normalized team name -> external id, shared by the standings, game
+  // and player parsers (the player table only carries plain team names).
   teamIds: Map<string, string>
   standings: ExternalStanding[]
   games: FbcGameRow[]
@@ -192,25 +170,78 @@ type FbcCategory = {
 function teamExternalId(crestHref: string | undefined, name: string) {
   const file = crestHref?.split("/").pop() ?? ""
   if (/^[a-z]{2,3}-[0-9a-f]+\.png$/.test(file)) return file.replace(".png", "")
-  return normalizeFcName(name).replace(/\s+/g, "-")
+  return normalizeSpacedName(name).replace(/\s+/g, "-")
+}
+
+type FcPlayerRow = { name: string; team: string; pim: number }
+
+// Swiss myapp reports 0 penalty minutes for every player, so its ingest
+// paths overlay the FloorballConnect player table instead.
+export async function fetchFloorballConnectPims(
+  category: string,
+  userAgent: string,
+  key: (value: string) => string
+): Promise<Map<string, FcPlayerRow[]>> {
+  try {
+    const response = await fetch(playersUrl(category), {
+      headers: { "user-agent": userAgent },
+    })
+    if (!response.ok)
+      throw new Error(`floorballconnect ${category} -> ${response.status}`)
+    const html = await response.text()
+    const pims = new Map<string, FcPlayerRow[]>()
+    for (const match of html.matchAll(
+      /data-player-name="([^"]*)"\s*data-team-name="([^"]*)"([\s\S]*?)<\/tr>/g
+    )) {
+      const cells = [...match[3].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(
+        (cell) => cell[1].replace(/<[^>]*>/g, "").trim()
+      )
+      const pim = Number(cells[cells.length - 1])
+      if (!Number.isFinite(pim)) continue
+      const nameKey = key(match[1])
+      const row = { name: match[1], team: match[2], pim }
+      const existing = pims.get(nameKey)
+      if (existing) existing.push(row)
+      else pims.set(nameKey, [row])
+    }
+    return pims
+  } catch (error) {
+    console.warn(`floorballconnect ${category} failed`, String(error))
+    return new Map()
+  }
+}
+
+// Match by name, using the team only to break ties when the same name
+// appears on two teams.
+export function fcPenaltyMinutes(
+  pims: Map<string, FcPlayerRow[]>,
+  name: string,
+  team: string,
+  key: (value: string) => string
+): number | null {
+  const candidates = pims.get(key(name))
+  if (!candidates) return null
+  const onTeam = candidates.filter((row) => key(row.team) === key(team))
+  const usable = onTeam.length > 0 ? onTeam : candidates
+  return usable.length === 1 ? usable[0].pim : null
 }
 
 async function fetchCategory(category: Category): Promise<FbcCategory> {
-  const url = fcCategoryUrl(category.cc)
-  const response = await fetch(url, { headers: HEADERS })
+  const response = await fetch(categoryUrl(category.cc), { headers: HEADERS })
   if (!response.ok) throw new Error(`category failed: ${response.status}`)
   const $ = load(await response.text())
 
   const teams: ExternalTeam[] = []
   const teamIds = new Map<string, string>()
-  const registerTeam = (name: string, crestHref: string | undefined) => {
-    if (!name) return
+  const registerTeam = (name: string, crestHref?: string) => {
+    if (!name) return null
+    const key = normalizeSpacedName(name)
+    const existing = teamIds.get(key)
+    if (existing) return existing
     const teamId = teamExternalId(crestHref, name)
-    const key = normalizeFcName(name)
-    if (!teamIds.has(key)) {
-      teamIds.set(key, teamId)
-      teams.push({ externalId: teamId, name })
-    }
+    teamIds.set(key, teamId)
+    teams.push({ externalId: teamId, name })
+    return teamId
   }
 
   // Standings: read columns by header text, hidden rate columns would
@@ -240,9 +271,11 @@ async function fetchCategory(category: Category): Promise<FbcCategory> {
         .last()
         .text()
         .trim() || texts[columns.get("Team") ?? 1]
-    if (!name) return
-    registerTeam(name, teamCell.find("img.fs-crest__logo").attr("src"))
-    const teamId = teamIds.get(normalizeFcName(name))!
+    const teamId = registerTeam(
+      name,
+      teamCell.find("img.fs-crest__logo").attr("src")
+    )
+    if (!teamId) return
     const goals = cell(texts, "Goals").split(":")
     standings.push({
       teamId,
@@ -260,6 +293,9 @@ async function fetchCategory(category: Category): Promise<FbcCategory> {
 
   const games: FbcGameRow[] = []
   const seen = new Set<string>()
+  // The table-place span (#N) lives inside .fs-team for upcoming games.
+  const nameOf = (team: ReturnType<typeof $>) =>
+    team.find("span:not(.fs-match__place)").last().text().trim()
   $("#games a.fs-match").each((_, element) => {
     const anchor = $(element)
     const id = anchor
@@ -270,9 +306,6 @@ async function fetchCategory(category: Category): Promise<FbcCategory> {
     if (!id || seen.has(id)) return
     const matchTeams = anchor.find(".fs-match__teams .fs-team").toArray()
     if (matchTeams.length < 2) return
-    // The table-place span (#N) lives inside .fs-team for upcoming games.
-    const nameOf = (team: ReturnType<typeof $>) =>
-      team.find("span:not(.fs-match__place)").last().text().trim()
     const statusText = anchor.find(".fs-status").first().text().trim()
     const finished = /Final/.test(statusText)
     const time = statusText.match(/^(\d{1,2}:\d{2})$/)?.[1] ?? "00:00"
@@ -281,6 +314,9 @@ async function fetchCategory(category: Category): Promise<FbcCategory> {
     )
     if (!dateKey) return
     seen.add(id)
+    const homeId = registerTeam(nameOf($(matchTeams[0])))
+    const awayId = registerTeam(nameOf($(matchTeams[1])))
+    if (!homeId || !awayId) return
     const scores = anchor
       .find(".fs-match__scores span")
       .toArray()
@@ -295,25 +331,24 @@ async function fetchCategory(category: Category): Promise<FbcCategory> {
         : statusText.includes("OT")
           ? "overtime"
           : "regulation",
-      home: nameOf($(matchTeams[0])),
-      away: nameOf($(matchTeams[1])),
+      homeId,
+      awayId,
       homeScore: finished && scores[0] ? number(scores[0]) : null,
       awayScore: finished && scores[1] ? number(scores[1]) : null,
       venue: anchor.find(".fs-match__venue").first().text().trim() || null,
     })
-    registerTeam(nameOf($(matchTeams[0])), undefined)
-    registerTeam(nameOf($(matchTeams[1])), undefined)
   })
 
-  return { url, teams, teamIds, standings, games }
+  return { teams, teamIds, standings, games }
 }
 
 async function fetchPlayers(
   category: Category,
   teamIds: Map<string, string>
 ): Promise<ExternalPlayer[]> {
-  const url = `${fcCategoryUrl(category.cc).replace(/\.html$/, "")}-players.html`
-  const response = await fetch(url, { headers: HEADERS })
+  const response = await fetch(playersUrl(categorySlug(category.cc)), {
+    headers: HEADERS,
+  })
   if (!response.ok) throw new Error(`players failed: ${response.status}`)
   const $ = load(await response.text())
   const players: ExternalPlayer[] = []
@@ -324,7 +359,7 @@ async function fetchPlayers(
     const externalId = ($(cells[1]).find("a").attr("href") ?? "")
       .match(/player-[0-9a-f]+\.html/)?.[0]
       ?.replace(".html", "")
-    const teamId = teamIds.get(normalizeFcName($(cells[2]).text().trim()))
+    const teamId = teamIds.get(normalizeSpacedName($(cells[2]).text().trim()))
     if (!name || !externalId || !teamId) return
     players.push({
       externalId,
@@ -360,25 +395,23 @@ async function loadCategory(category: Category) {
     console.error(`[fc] ${category.cc}: no player stats (${String(error)})`)
   }
 
-  const games: ExternalGame[] = parsed.games
-    .map((match) => ({
-      externalId: match.id,
-      startsAt: zonedToIso(match.dateKey, match.time),
-      homeTeamId: parsed.teamIds.get(normalizeFcName(match.home)) ?? "",
-      awayTeamId: parsed.teamIds.get(normalizeFcName(match.away)) ?? "",
-      homeScore: match.homeScore,
-      awayScore: match.awayScore,
-      status: match.finished ? ("finished" as const) : ("scheduled" as const),
-      decidedBy: match.finished ? match.decidedBy : null,
-      venue: match.venue,
-    }))
-    .filter((match) => match.homeTeamId && match.awayTeamId)
+  const games: ExternalGame[] = parsed.games.map((match) => ({
+    externalId: match.id,
+    startsAt: zonedToIso(match.dateKey, match.time),
+    homeTeamId: match.homeId,
+    awayTeamId: match.awayId,
+    homeScore: match.homeScore,
+    awayScore: match.awayScore,
+    status: match.finished ? "finished" : "scheduled",
+    decidedBy: match.finished ? match.decidedBy : null,
+    venue: match.venue,
+  }))
 
   const result = await loadExternalLeague({
     source: "fc",
     country: category.country,
     competition: {
-      externalId: categoryExternalId(category.cc),
+      externalId: categorySlug(category.cc),
       name: category.name,
       gender: category.gender,
     },
@@ -399,4 +432,5 @@ async function main() {
   }
 }
 
-main()
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  main()

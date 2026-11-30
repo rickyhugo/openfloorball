@@ -12,7 +12,9 @@ const data = await getPlayer(id)
 if (!data) return Astro.redirect("/")
 
 const { person, rows } = data
-const latest = rows[0] ?? null
+const latest = rows[0]
+const crumb =
+  "underline decoration-border underline-offset-4 hover:text-foreground"
 ---
 
 <Layout
@@ -21,19 +23,13 @@ const latest = rows[0] ?? null
 >
   <div class="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
     <nav class="mb-5 text-xs tracking-wider text-muted-foreground uppercase">
-      <a
-        href="/serier"
-        class="underline decoration-border underline-offset-4 hover:text-foreground"
-      >
+      <a href="/serier" class={crumb}>
         Alla serier
       </a>
       {latest ? (
         <>
           <span class="mx-2">/</span>
-          <a
-            href={`/serie/${latest.competitionExternalId}`}
-            class="underline decoration-border underline-offset-4 hover:text-foreground"
-          >
+          <a href={`/serie/${latest.competitionExternalId}`} class={crumb}>
             {latest.competitionName}
           </a>
         </>

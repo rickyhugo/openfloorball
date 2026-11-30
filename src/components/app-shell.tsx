@@ -29,7 +29,11 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 
 type ThemeMode = "light" | "dark" | "system"
 
-const THEME_ORDER: ThemeMode[] = ["light", "dark", "system"]
+const THEMES: Array<[ThemeMode, string, React.ElementType]> = [
+  ["light", "Ljust läge", Sun],
+  ["dark", "Mörkt läge", Moon],
+  ["system", "Följ systemet", Monitor],
+]
 
 function applyTheme(mode: ThemeMode) {
   const dark =
@@ -38,7 +42,6 @@ function applyTheme(mode: ThemeMode) {
       window.matchMedia("(prefers-color-scheme: dark)").matches)
   document.documentElement.classList.toggle("dark", dark)
   document.documentElement.style.colorScheme = dark ? "dark" : "light"
-  return dark
 }
 
 function ThemeToggle() {
@@ -65,21 +68,13 @@ function ThemeToggle() {
     applyTheme(next)
   }
 
-  const labels: Record<ThemeMode, string> = {
-    light: "Ljust läge",
-    dark: "Mörkt läge",
-    system: "Följ systemet",
-  }
-  const icons = { light: Sun, dark: Moon, system: Monitor }
-
   return (
     <div
       role="radiogroup"
       aria-label="Tema"
       className="inline-flex h-8 items-center border"
     >
-      {THEME_ORDER.map((item, index) => {
-        const Icon = icons[item]
+      {THEMES.map(([item, label, Icon], index) => {
         const active = mode === item
         return (
           <button
@@ -87,8 +82,8 @@ function ThemeToggle() {
             type="button"
             role="radio"
             aria-checked={active}
-            title={labels[item]}
-            aria-label={labels[item]}
+            title={label}
+            aria-label={label}
             onClick={() => pick(item)}
             className={cn(
               "inline-flex size-8 items-center justify-center transition-colors",

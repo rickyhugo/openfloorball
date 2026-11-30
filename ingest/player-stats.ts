@@ -2,12 +2,12 @@ import { desc, eq } from "drizzle-orm"
 import { getDb } from "../src/lib/db/client"
 import {
   competition,
-  player,
   playerCompetitionStat,
-  rosterEntry,
   season,
   teamSeason,
 } from "../src/lib/db/schema"
+import { normalizeSpacedName, upsertPlayer } from "./external/load"
+import { fcPenaltyMinutes, fetchFloorballConnectPims } from "./floorballconnect"
 import { refreshSearch } from "./search-schema"
 
 type PlayerStat = {
@@ -20,15 +20,6 @@ type PlayerStat = {
   assists: number
   points: number
   penaltyMinutes: number
-}
-
-function normalize(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
 }
 
 async function loadPlayers(
@@ -58,46 +49,30 @@ async function loadPlayers(
     .from(teamSeason)
     .where(eq(teamSeason.seasonId, seasonRow.id))
   const teamsByName = new Map(
-    teams.map((team) => [normalize(team.name), team.id])
+    teams.map((team) => [normalizeSpacedName(team.name), team.id])
   )
 
   let loaded = 0
   let skipped = 0
   for (const entry of players) {
-    const teamSeasonId = teamsByName.get(normalize(entry.teamName))
+    const teamSeasonId = teamsByName.get(normalizeSpacedName(entry.teamName))
     if (!teamSeasonId) {
       skipped++
       continue
     }
-    const [playerRow] = await db
-      .insert(player)
-      .values({
-        source,
-        externalId: entry.externalId,
-        name: entry.name,
-        imageUrl: entry.imageUrl ?? null,
-      })
-      .onConflictDoUpdate({
-        target: [player.source, player.externalId],
-        set: { name: entry.name, imageUrl: entry.imageUrl ?? null },
-      })
-      .returning({ id: player.id })
-
-    await db
-      .insert(rosterEntry)
-      .values({
-        seasonId: seasonRow.id,
-        teamSeasonId,
-        playerId: playerRow.id,
-      })
-      .onConflictDoNothing()
+    const playerId = await upsertPlayer(
+      source,
+      seasonRow.id,
+      teamSeasonId,
+      entry
+    )
 
     await db
       .insert(playerCompetitionStat)
       .values({
         seasonId: seasonRow.id,
         teamSeasonId,
-        playerId: playerRow.id,
+        playerId,
         matches: entry.matches,
         goals: entry.goals,
         assists: entry.assists,
@@ -128,7 +103,7 @@ async function loadPlayers(
 }
 
 async function fetchReaderText(url: string) {
-  for (let attempt = 1; attempt <= 4; attempt++) {
+  for (let attempt = 1; ; attempt++) {
     const response = await fetch("https://r.jina.ai/" + url, {
       headers: {
         "user-agent": "Mozilla/5.0",
@@ -140,7 +115,6 @@ async function fetchReaderText(url: string) {
     if (attempt === 4) throw new Error(`reader -> ${response.status}`)
     await new Promise((resolve) => setTimeout(resolve, attempt * 2000))
   }
-  throw new Error("reader failed")
 }
 
 async function finlandPlayers(gender: "men" | "women"): Promise<PlayerStat[]> {
@@ -173,53 +147,6 @@ async function finlandPlayers(gender: "men" | "women"): Promise<PlayerStat[]> {
   }))
 }
 
-// The myapp Pen column is 0 for every player, so overlay real penalty minutes
-// from the FloorballConnect league players tables. Match by name, using the
-// team only to break ties when the same name appears on two teams.
-type FcPlayerRow = { name: string; team: string; pim: number }
-
-async function fetchFloorballConnectPims(
-  category: string
-): Promise<Map<string, FcPlayerRow[]>> {
-  const response = await fetch(
-    `https://stats.floorballconnect.com/category/${category}-players.html`,
-    { headers: { "user-agent": "Mozilla/5.0" } }
-  )
-  if (!response.ok)
-    throw new Error(`floorballconnect ${category} -> ${response.status}`)
-  const html = await response.text()
-  const pims = new Map<string, FcPlayerRow[]>()
-  for (const match of html.matchAll(
-    /data-player-name="([^"]*)"\s*data-team-name="([^"]*)"([\s\S]*?)<\/tr>/g
-  )) {
-    const cells = [...match[3].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(
-      (cell) => cell[1].replace(/<[^>]*>/g, "").trim()
-    )
-    const pim = Number(cells[cells.length - 1])
-    if (!Number.isFinite(pim)) continue
-    const key = normalize(match[1])
-    const row = { name: match[1], team: match[2], pim }
-    const existing = pims.get(key)
-    if (existing) existing.push(row)
-    else pims.set(key, [row])
-  }
-  return pims
-}
-
-function fcPenaltyMinutes(
-  pims: Map<string, FcPlayerRow[]>,
-  name: string,
-  team: string
-): number | null {
-  const candidates = pims.get(normalize(name))
-  if (!candidates) return null
-  const onTeam = candidates.filter(
-    (row) => normalize(row.team) === normalize(team)
-  )
-  const usable = onTeam.length > 0 ? onTeam : candidates
-  return usable.length === 1 ? usable[0].pim : null
-}
-
 async function swissPlayers(
   leagueId: number,
   fcCategory: string
@@ -244,14 +171,20 @@ async function swissPlayers(
     Details: string
     ValueColumns: Array<{ Value: string }>
   }>
-  const pims = await fetchFloorballConnectPims(fcCategory).catch((error) => {
-    console.warn(`floorballconnect ${fcCategory} failed`, String(error))
-    return new Map<string, FcPlayerRow[]>()
-  })
+  const pims = await fetchFloorballConnectPims(
+    fcCategory,
+    "Mozilla/5.0",
+    normalizeSpacedName
+  )
   let matched = 0
   const players = rows.flatMap((row) => {
     if (row.ValueColumns.length < 4) return []
-    const pim = fcPenaltyMinutes(pims, row.Name, row.Details)
+    const pim = fcPenaltyMinutes(
+      pims,
+      row.Name,
+      row.Details,
+      normalizeSpacedName
+    )
     if (pim !== null) matched++
     return [
       {

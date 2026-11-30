@@ -1,11 +1,18 @@
 import { load } from "cheerio"
 import type {
+  FbcEvent,
   LiveEvent,
   LiveEventKind,
   LiveMatch,
   LiveMatches,
   LiveMatchSummary,
   LiveStatus,
+} from "./live-types"
+import {
+  compareLiveMatches,
+  fbcDateKey,
+  liveDateKey,
+  livePeriodName,
 } from "./live-types"
 
 const API = "https://swissunihockey-api.azurewebsites.net/api"
@@ -96,27 +103,8 @@ type SwissTimelineItem = {
   EREventInfo?: SwissEvent
 }
 
-type SwissGameHeader = {
-  GameID: number
-  GameStatusID: number
-  LeagueID: number
-  LeagueName: string
-  LeagueDisplayName: string
-  GameRound: number | null
-  GameTime: string
-  HomeTeamClubName: string
-  HomeTeamTeamName: string
-  HomeTeamScore: string
-  HomeTeamClubLogoURL: string | null
-  AwayTeamClubName: string
-  AwayTeamTeamName: string
-  AwayTeamScore: string
-  AwayTeamClubLogoURL: string | null
+type SwissGameHeader = SwissGame & {
   ArenaName: string | null
-  Cancelled: boolean
-  Interrupted: boolean
-  Postponed: boolean
-  HideResult: boolean
   LatestEventTime: string | null
   LatestReportedGameClockSecond: number
   Period: number | null
@@ -151,20 +139,11 @@ async function swissGet<T>(
   return (await response.json()) as T
 }
 
-function statusOf(game: SwissGame | SwissGameHeader): LiveStatus {
+function statusOf(game: SwissGame): LiveStatus {
   if (game.Cancelled || game.Interrupted) return "cancelled"
   if (game.GameStatusID === 2) return "live"
   if (game.GameStatusID === 3 || game.GameStatusID === 4) return "finished"
   return "upcoming"
-}
-
-function dateKey(value: string | Date, timeZone: string) {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(value instanceof Date ? value : new Date(value))
 }
 
 function timeLabel(value: string) {
@@ -173,43 +152,6 @@ function timeLabel(value: string) {
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(value))
-}
-
-type FbcEvent = {
-  minute: string
-  period: number
-  team: string | null
-  side: "home" | "away" | "break"
-  score: string | null
-  event_kind: string
-  title: string
-  assist: string | null
-  tag: string | null
-}
-
-const MONTHS_FBC: Record<string, number> = {
-  Jan: 0,
-  Feb: 1,
-  Mar: 2,
-  Apr: 3,
-  May: 4,
-  Jun: 5,
-  Jul: 6,
-  Aug: 7,
-  Sep: 8,
-  Oct: 9,
-  Nov: 10,
-  Dec: 11,
-}
-
-function fbcDateKey(value: string) {
-  const match = value.match(/(\d{1,2})\s+([A-Z][a-z]{2})/)
-  if (!match) return null
-  const day = Number(match[1])
-  const month = MONTHS_FBC[match[2]]
-  if (month === undefined) return null
-  const year = month >= 7 ? 2026 : 2027
-  return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
 }
 
 function fbcCategory(leagueId: number) {
@@ -254,7 +196,7 @@ const fbcEventCache = new Map<string, { at: number; events: FbcEvent[] }>()
 
 async function fbcEvents(header: SwissGameHeader) {
   if (![9380, 9534].includes(header.LeagueID)) return null
-  const key = `${normalize(header.HomeTeamClubName)}|${normalize(header.AwayTeamClubName)}|${dateKey(header.GameTime, "Europe/Zurich")}`
+  const key = `${normalize(header.HomeTeamClubName)}|${normalize(header.AwayTeamClubName)}|${liveDateKey(header.GameTime, "Europe/Zurich")}`
   const href = (await fbcIndex(header.LeagueID)).get(key)
   if (!href) return null
   const cached = fbcEventCache.get(href)
@@ -326,17 +268,11 @@ function normalizeFbcEvents(events: FbcEvent[]): LiveEvent[] {
             ? "away"
             : "neutral",
       period: event.period || 1,
-      periodName: swissPeriodName(event.period || 1),
+      periodName: livePeriodName(event.period || 1),
       time: event.minute,
       score: score ? { home: Number(score[1]), away: Number(score[2]) } : null,
     }
   })
-}
-
-function swissPeriodName(period: number) {
-  if (period === 4) return "Förlängning"
-  if (period >= 5) return "Straffar"
-  return `Period ${period}`
 }
 
 function eventKind(event: SwissEvent): LiveEventKind {
@@ -396,13 +332,13 @@ function normalizeEvents(
 ): LiveEvent[] {
   const events = items
     .filter(
-      (item) =>
+      (item): item is SwissTimelineItem & { EREventInfo: SwissEvent } =>
         item.LiveTimelineItemTypeID === 1 &&
-        item.EREventInfo &&
+        !!item.EREventInfo &&
         !/player of the match/i.test(item.EREventInfo.ShortText)
     )
     .map((item) => {
-      const event = item.EREventInfo!
+      const event = item.EREventInfo
       const kind = eventKind(event)
       return {
         event: {
@@ -414,7 +350,7 @@ function normalizeEvents(
             null,
           team: eventTeam(header, event),
           period: event.Period || 1,
-          periodName: swissPeriodName(event.Period || 1),
+          periodName: livePeriodName(event.Period || 1),
           time: periodMinute(event.GameMinute, event.Period || 1),
           score: kind === "goal" ? parseScore(event.Score) : null,
         },
@@ -464,7 +400,7 @@ function toLiveMatch(
   timeline: SwissTimelineItem[],
   fbc: FbcEvent[] | null
 ): LiveMatch {
-  const summary = toSummary(header as SwissGame)
+  const summary = toSummary(header)
   const events = fbc?.length
     ? normalizeFbcEvents(fbc)
     : normalizeEvents(header, timeline)
@@ -489,7 +425,7 @@ function toLiveMatch(
     ...summary,
     venue: header.ArenaName?.trim() || null,
     period,
-    periodName: period ? swissPeriodName(period) : "",
+    periodName: period ? livePeriodName(period) : "",
     inBreak:
       summary.status === "live" &&
       (last?.label === "Periodslut" || last?.label === "Ordinarie tid slut"),
@@ -516,41 +452,27 @@ export async function getSwissLiveMatches(): Promise<LiveMatches> {
       }),
     ])
   )
+  const fulfilled = requests.filter(
+    (request): request is PromiseFulfilledResult<SwissGame[]> =>
+      request.status === "fulfilled"
+  )
+  if (!fulfilled.length) throw new Error("all Swiss live requests failed")
   const games = new Map<number, SwissGame>()
-  let failures = 0
-  for (const request of requests) {
-    if (request.status === "fulfilled") {
-      for (const game of request.value) games.set(game.GameID, game)
-    } else {
-      failures++
-    }
-  }
-  if (failures === requests.length) {
-    throw new Error("all Swiss live requests failed")
+  for (const { value } of fulfilled) {
+    for (const game of value) games.set(game.GameID, game)
   }
 
-  const today = dateKey(new Date(), "Europe/Stockholm")
+  const today = liveDateKey(new Date())
   const now = Date.now()
   const matches = [...games.values()]
     .filter((game) => {
-      const status = statusOf(game)
-      if (status === "live") return true
-      if (dateKey(game.GameTime, "Europe/Stockholm") === today) return true
-      return Math.abs(new Date(game.GameTime).getTime() - now) < 6 * 60 * 60_000
+      if (statusOf(game) === "live") return true
+      if (liveDateKey(game.GameTime) === today) return true
+      const startsAt = new Date(game.GameTime).getTime()
+      return Math.abs(startsAt - now) < 6 * 60 * 60_000
     })
     .map(toSummary)
-    .sort((a, b) => {
-      const rank: Record<LiveStatus, number> = {
-        live: 0,
-        upcoming: 1,
-        finished: 2,
-        cancelled: 3,
-      }
-      if (rank[a.status] !== rank[b.status])
-        return rank[a.status] - rank[b.status]
-      if (a.status === "finished") return b.startsAt.localeCompare(a.startsAt)
-      return a.startsAt.localeCompare(b.startsAt)
-    })
+    .sort(compareLiveMatches)
   const value = { date: today, matches }
   listCache = { at: Date.now(), value }
   return value

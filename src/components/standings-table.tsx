@@ -20,11 +20,9 @@ type SortKey =
   | "goalDifference"
   | "points"
 
-type SortDirection = "asc" | "desc"
-
 type SortState = {
   key: SortKey
-  direction: SortDirection
+  direction: "asc" | "desc"
 }
 
 const DEFAULT_SORT: SortState = { key: "position", direction: "asc" }
@@ -65,18 +63,14 @@ function SortableHead({
   className,
 }: SortableHeadProps) {
   const active = sort.key === sortKey
+  const ariaSort = !active
+    ? undefined
+    : sort.direction === "asc"
+      ? "ascending"
+      : "descending"
 
   return (
-    <TableHead
-      aria-sort={
-        active
-          ? sort.direction === "asc"
-            ? "ascending"
-            : "descending"
-          : undefined
-      }
-      className={cn("text-right", className)}
-    >
+    <TableHead aria-sort={ariaSort} className={cn("text-right", className)}>
       <button
         type="button"
         onClick={() => onSort(sortKey)}
@@ -125,6 +119,10 @@ export function StandingTable({
   const [sort, setSort] = useState<SortState>(DEFAULT_SORT)
   const [showAll, setShowAll] = useState(false)
   const mobileHidden = showAll ? undefined : "hidden sm:table-cell"
+  const pad = "px-2"
+  const optional = cn(pad, mobileHidden)
+  const numericCell = "px-2 py-2.5 text-right tabular-nums"
+  const optionalCell = cn(numericCell, mobileHidden)
 
   const sortedRows = useMemo(() => {
     const getValue = sortValue[sort.key]
@@ -191,7 +189,7 @@ export function StandingTable({
               description="Spelade matcher"
               sort={sort}
               onSort={handleSort}
-              className="px-2"
+              className={pad}
             />
             <SortableHead
               sortKey="regulationWins"
@@ -199,22 +197,22 @@ export function StandingTable({
               description="Vinster i ordinarie tid"
               sort={sort}
               onSort={handleSort}
-              className={cn("px-2", mobileHidden)}
+              className={optional}
             />
             <StaticHead
               label="ÖV"
               description="Övertidsvinster"
-              className={cn("px-2", mobileHidden)}
+              className={optional}
             />
             <StaticHead
               label="ÖF"
               description="Övertidsförluster"
-              className={cn("px-2", mobileHidden)}
+              className={optional}
             />
             <StaticHead
               label="F"
               description="Förluster i ordinarie tid"
-              className={cn("px-2", mobileHidden)}
+              className={optional}
             />
             <SortableHead
               sortKey="goalsFor"
@@ -222,7 +220,7 @@ export function StandingTable({
               description="Gjorda mål"
               sort={sort}
               onSort={handleSort}
-              className={cn("px-2", mobileHidden)}
+              className={optional}
             />
             <SortableHead
               sortKey="goalsAgainst"
@@ -230,7 +228,7 @@ export function StandingTable({
               description="Insläppta mål"
               sort={sort}
               onSort={handleSort}
-              className={cn("px-2", mobileHidden)}
+              className={optional}
             />
             <SortableHead
               sortKey="goalDifference"
@@ -238,7 +236,7 @@ export function StandingTable({
               description="Målskillnad"
               sort={sort}
               onSort={handleSort}
-              className="px-2"
+              className={pad}
             />
             <SortableHead
               sortKey="points"
@@ -246,7 +244,7 @@ export function StandingTable({
               description="Poäng"
               sort={sort}
               onSort={handleSort}
-              className="px-2"
+              className={pad}
             />
           </TableRow>
         </TableHeader>
@@ -265,61 +263,23 @@ export function StandingTable({
                   row.teamName
                 )}
               </TableCell>
-              <TableCell className="px-2 py-2.5 text-right tabular-nums">
-                {row.played}
-              </TableCell>
-              <TableCell
-                className={cn(
-                  "px-2 py-2.5 text-right tabular-nums",
-                  mobileHidden
-                )}
-              >
+              <TableCell className={numericCell}>{row.played}</TableCell>
+              <TableCell className={optionalCell}>
                 {row.regulationWins}
               </TableCell>
-              <TableCell
-                className={cn(
-                  "px-2 py-2.5 text-right tabular-nums",
-                  mobileHidden
-                )}
-              >
-                {row.overtimeWins}
-              </TableCell>
-              <TableCell
-                className={cn(
-                  "px-2 py-2.5 text-right tabular-nums",
-                  mobileHidden
-                )}
-              >
+              <TableCell className={optionalCell}>{row.overtimeWins}</TableCell>
+              <TableCell className={optionalCell}>
                 {row.overtimeLosses}
               </TableCell>
-              <TableCell
-                className={cn(
-                  "px-2 py-2.5 text-right tabular-nums",
-                  mobileHidden
-                )}
-              >
+              <TableCell className={optionalCell}>
                 {row.regulationLosses}
               </TableCell>
-              <TableCell
-                className={cn(
-                  "px-2 py-2.5 text-right tabular-nums",
-                  mobileHidden
-                )}
-              >
-                {row.goalsFor}
-              </TableCell>
-              <TableCell
-                className={cn(
-                  "px-2 py-2.5 text-right tabular-nums",
-                  mobileHidden
-                )}
-              >
-                {row.goalsAgainst}
-              </TableCell>
-              <TableCell className="px-2 py-2.5 text-right tabular-nums">
+              <TableCell className={optionalCell}>{row.goalsFor}</TableCell>
+              <TableCell className={optionalCell}>{row.goalsAgainst}</TableCell>
+              <TableCell className={numericCell}>
                 {formatGoalDifference(goalDifference(row))}
               </TableCell>
-              <TableCell className="px-2 py-2.5 text-right font-semibold tabular-nums">
+              <TableCell className={cn(numericCell, "font-semibold")}>
                 {row.points}
               </TableCell>
             </TableRow>

@@ -1,12 +1,17 @@
-import { chromium } from "playwright-core"
+import { chromium, type Page } from "playwright-core"
 import {
   loadExternalLeague,
+  MONTHS,
+  normalizeName,
+  number,
+  seasonYear,
   type ExternalGame,
   type ExternalGoalie,
   type ExternalPlayer,
   type ExternalStanding,
   type ExternalTeam,
 } from "./external/load"
+import { fcPenaltyMinutes, fetchFloorballConnectPims } from "./floorballconnect"
 
 const BASE = "https://myapp.swissunihockey.ch"
 
@@ -18,48 +23,20 @@ const API_HEADERS = {
   accept: "application/json",
 }
 
-function normalize(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "")
-}
-
 function teamName(value: string) {
   return value.replace(/\s*\([^)]*\)\s*$/, "").trim()
-}
-
-function number(value: string) {
-  const parsed = Number(value.replace(/[^0-9-]/g, ""))
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
-const MONTHS: Record<string, number> = {
-  Jan: 0,
-  Feb: 1,
-  Mar: 2,
-  Apr: 3,
-  May: 4,
-  Jun: 5,
-  Jul: 6,
-  Aug: 7,
-  Sep: 8,
-  Oct: 9,
-  Nov: 10,
-  Dec: 11,
 }
 
 function parseSwissDate(value: string | null) {
   if (!value) return null
   const match = value.match(
-    /([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{1,2}) (\d{1,2}):(\d{2}) (AM|PM) GMT([+-]\d+)/
+    /(?:[A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{1,2}) (\d{1,2}):(\d{2}) (AM|PM) GMT([+-]\d+)/
   )
   if (!match) return null
-  const [, , monthName, dayRaw, hourRaw, minuteRaw, meridiem, offsetRaw] = match
+  const [, monthName, dayRaw, hourRaw, minuteRaw, meridiem, offsetRaw] = match
   const month = MONTHS[monthName]
   if (month === undefined) return null
-  const year = month >= 7 ? 2026 : 2027
+  const year = seasonYear(month)
   let hour = Number(hourRaw) % 12
   if (meridiem === "PM") hour += 12
   const offset = Number(offsetRaw)
@@ -73,13 +50,15 @@ function parseSwissDate(value: string | null) {
   return new Date(utc).toISOString()
 }
 
+const swissDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Zurich",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+})
+
 function swissDateKey(value: string) {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Europe/Zurich",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(value))
+  return swissDate.format(new Date(value))
 }
 
 type SwissApiGame = {
@@ -90,20 +69,13 @@ type SwissApiGame = {
 }
 
 async function gameIdMap(leagueId: number) {
-  const headers = {
-    "user-agent":
-      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
-    referer: "https://myapp.swissunihockey.ch/",
-    origin: "https://myapp.swissunihockey.ch",
-    accept: "application/json",
-  }
   const rows: SwissApiGame[] = []
   for (const path of ["getcomingleaguegames", "getpreviousleaguegames"]) {
     let lastGameId = 0
     for (let page = 0; page < 20; page++) {
       const response = await fetch(
         `https://swissunihockey-api.azurewebsites.net/api/leagueapi/${path}?LeagueID=${leagueId}&LastGameID=${lastGameId}`,
-        { headers }
+        { headers: API_HEADERS }
       )
       if (!response.ok) break
       const pageRows = (await response.json()) as SwissApiGame[]
@@ -116,13 +88,13 @@ async function gameIdMap(leagueId: number) {
   }
   return new Map(
     rows.map((row) => [
-      `${normalize(row.HomeTeamClubName)}|${normalize(row.AwayTeamClubName)}|${swissDateKey(row.GameTime)}`,
+      `${normalizeName(row.HomeTeamClubName)}|${normalizeName(row.AwayTeamClubName)}|${swissDateKey(row.GameTime)}`,
       row.GameID,
     ])
   )
 }
 
-async function readStandings(page: import("playwright-core").Page) {
+async function readStandings(page: Page) {
   await page.waitForSelector("table tbody tr", { timeout: 20000 })
   return await page.evaluate(() => {
     const table = document.querySelector("table")
@@ -136,7 +108,7 @@ async function readStandings(page: import("playwright-core").Page) {
 }
 
 async function readGames(
-  page: import("playwright-core").Page,
+  page: Page,
   leagueId: number,
   tab: "Previous" | "Upcoming"
 ) {
@@ -217,60 +189,6 @@ type SwissStatRow = {
   ValueColumns: Array<{ Value: string }>
 }
 
-// The myapp Pen column is 0 for every player, so real penalty minutes come
-// from the FloorballConnect league players tables. Match by name, using the
-// team only to break ties when the same name appears on two teams.
-type FcPlayerRow = { name: string; team: string; pim: number }
-
-async function fetchFloorballConnectPims(
-  category: string
-): Promise<Map<string, FcPlayerRow[]>> {
-  const response = await fetch(
-    `https://stats.floorballconnect.com/category/${category}-players.html`,
-    { headers: { "user-agent": API_HEADERS["user-agent"] } }
-  )
-  if (!response.ok)
-    throw new Error(`floorballconnect ${category} -> ${response.status}`)
-  const html = await response.text()
-  const pims = new Map<string, FcPlayerRow[]>()
-  for (const match of html.matchAll(
-    /data-player-name="([^"]*)"\s*data-team-name="([^"]*)"([\s\S]*?)<\/tr>/g
-  )) {
-    const cells = [...match[3].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(
-      (cell) => cell[1].replace(/<[^>]*>/g, "").trim()
-    )
-    const pim = Number(cells[cells.length - 1])
-    if (!Number.isFinite(pim)) continue
-    const key = normalize(match[1])
-    const row = { name: match[1], team: match[2], pim }
-    const existing = pims.get(key)
-    if (existing) existing.push(row)
-    else pims.set(key, [row])
-  }
-  return pims
-}
-
-function fcPenaltyMinutes(
-  pims: Map<string, FcPlayerRow[]>,
-  name: string,
-  team: string
-): number | null {
-  const candidates = pims.get(normalize(name))
-  if (!candidates) return null
-  const onTeam = candidates.filter(
-    (row) => normalize(row.team) === normalize(team)
-  )
-  const usable = onTeam.length > 0 ? onTeam : candidates
-  return usable.length === 1 ? usable[0].pim : null
-}
-
-type SwissGoalieRow = {
-  ItemID: number
-  Name: string
-  Details: string
-  ValueColumns: Array<{ Value: string }>
-}
-
 async function fetchGoalies(
   leagueId: number,
   teamsByName: Map<string, string>
@@ -282,10 +200,10 @@ async function fetchGoalies(
   )
   if (!response.ok)
     throw new Error(`goalie stats ${leagueId} -> ${response.status}`)
-  const table = (await response.json()) as { Rows: SwissGoalieRow[] }
+  const table = (await response.json()) as { Rows: SwissStatRow[] }
   let unknownTeams = 0
   const goalies = table.Rows.flatMap((row) => {
-    const teamExternalId = teamsByName.get(normalize(row.Details))
+    const teamExternalId = teamsByName.get(normalizeName(row.Details))
     if (!teamExternalId) {
       unknownTeams++
       return []
@@ -325,15 +243,16 @@ async function fetchPlayers(
   if (!response.ok)
     throw new Error(`player stats ${leagueId} -> ${response.status}`)
   const rows = (await response.json()) as SwissStatRow[]
-  const pims = await fetchFloorballConnectPims(fcCategory).catch((error) => {
-    console.warn(`floorballconnect ${fcCategory} failed`, String(error))
-    return new Map<string, FcPlayerRow[]>()
-  })
+  const pims = await fetchFloorballConnectPims(
+    fcCategory,
+    API_HEADERS["user-agent"],
+    normalizeName
+  )
   let matched = 0
   const players = rows.flatMap((row) => {
-    const teamExternalId = teamsByName.get(normalize(row.Details))
+    const teamExternalId = teamsByName.get(normalizeName(row.Details))
     if (!teamExternalId || row.ValueColumns.length < 4) return []
-    const pim = fcPenaltyMinutes(pims, row.Name, row.Details)
+    const pim = fcPenaltyMinutes(pims, row.Name, row.Details, normalizeName)
     if (pim !== null) matched++
     return [
       {
@@ -355,6 +274,12 @@ async function fetchPlayers(
   return players
 }
 
+function decidedByOf(statusText: string, played: boolean) {
+  if (/pen|straff/i.test(statusText)) return "shootout"
+  if (/ot|verl/i.test(statusText)) return "overtime"
+  return played ? "regulation" : null
+}
+
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome-stable",
   headless: true,
@@ -362,10 +287,9 @@ const browser = await chromium.launch({
 })
 
 for (const league of leagues) {
-  const leagueId = league.id
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
 
-  await page.goto(`${BASE}/league/${leagueId}/table`, {
+  await page.goto(`${BASE}/league/${league.id}/table`, {
     waitUntil: "domcontentloaded",
     timeout: 45000,
   })
@@ -377,7 +301,7 @@ for (const league of leagues) {
   const addTeam = (rawName: string) => {
     const name = teamName(rawName)
     if (!name) return null
-    const key = normalize(name)
+    const key = normalizeName(name)
     const existing = teamsByName.get(key)
     if (existing) return existing
     const externalId = `ch-${key}`
@@ -414,11 +338,11 @@ for (const league of leagues) {
     })
   }
 
-  const apiGameIds = await gameIdMap(leagueId)
+  const apiGameIds = await gameIdMap(league.id)
   let unmatchedGames = 0
   const games: ExternalGame[] = []
   for (const tab of ["Previous", "Upcoming"] as const) {
-    const cards = await readGames(page, leagueId, tab)
+    const cards = await readGames(page, league.id, tab)
     for (const card of cards) {
       if (card.names.length < 2) continue
       const homeId = addTeam(card.names[0])
@@ -428,47 +352,41 @@ for (const league of leagues) {
         [card.date, card.time, card.offset].filter(Boolean).join(" ")
       )
       if (!startsAt) continue
-      const score = card.score?.match(/(\d+)\s*-\s*(\d+)/)
-      const played = tab === "Previous" && Boolean(score)
-      const statusText = card.status ?? ""
-      const decidedBy = /pen|straff/i.test(statusText)
-        ? "shootout"
-        : /ot|verl/i.test(statusText)
-          ? "overtime"
-          : played
-            ? "regulation"
-            : null
+      const score = card.score ? card.score.match(/(\d+)\s*-\s*(\d+)/) : null
+      const played = tab === "Previous" && score !== null
+      const homeScore = played && score ? Number(score[1]) : null
+      const awayScore = played && score ? Number(score[2]) : null
       const apiId = apiGameIds.get(
-        `${normalize(card.names[0])}|${normalize(card.names[1])}|${swissDateKey(startsAt)}`
+        `${normalizeName(card.names[0])}|${normalizeName(card.names[1])}|${swissDateKey(startsAt)}`
       )
       if (!apiId) unmatchedGames++
       const externalId = apiId
         ? String(apiId)
-        : `ch-${leagueId}-${startsAt.slice(0, 10)}-${homeId}-${awayId}`
+        : `ch-${league.id}-${startsAt.slice(0, 10)}-${homeId}-${awayId}`
       games.push({
         externalId,
         startsAt,
         homeTeamId: homeId,
         awayTeamId: awayId,
-        homeScore: played ? Number(score![1]) : null,
-        awayScore: played ? Number(score![2]) : null,
+        homeScore,
+        awayScore,
         status: played ? "finished" : "scheduled",
-        decidedBy,
+        decidedBy: decidedByOf(card.status ?? "", played),
         venue: card.venue,
       })
     }
   }
 
   const players = await fetchPlayers(
-    leagueId,
+    league.id,
     league.fcCategory,
     teamsByName
   ).catch((error) => {
-    console.warn(`player stats ${leagueId} failed`, String(error))
+    console.warn(`player stats ${league.id} failed`, String(error))
     return []
   })
-  const goalies = await fetchGoalies(leagueId, teamsByName).catch((error) => {
-    console.warn(`goalie stats ${leagueId} failed`, String(error))
+  const goalies = await fetchGoalies(league.id, teamsByName).catch((error) => {
+    console.warn(`goalie stats ${league.id} failed`, String(error))
     return []
   })
 

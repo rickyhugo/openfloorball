@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { chromium, type Page } from "playwright-core"
+import { chromium, type Page, type Response } from "playwright-core"
 
 const SEASON = process.env.IBIS_SEASON ?? "44"
 const SEASON_LABEL = process.env.IBIS_SEASON_LABEL ?? "2026-27"
@@ -81,7 +81,7 @@ async function enumerate(page: Page): Promise<CompetitionRow[]> {
 
 async function capture(page: Page, url: string, key: string, outDir: string) {
   const responses = new Map<string, string>()
-  const onResponse = async (response: import("playwright-core").Response) => {
+  const onResponse = async (response: Response) => {
     const u = response.url()
     if (
       !u.includes("api.innebandy.se") ||

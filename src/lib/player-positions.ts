@@ -3,17 +3,8 @@ import { getDb } from "./db/client"
 import { player } from "./db/schema"
 import { ibisGet } from "./ibis-live"
 
-type IbisPlayer = {
-  Position: string | null
-}
-
-type IbisTeamRosterPlayer = {
-  PlayerID: number
-  Position: string | null
-}
-
 type IbisTeam = {
-  Players?: IbisTeamRosterPlayer[]
+  Players?: Array<{ PlayerID: number; Position: string | null }>
 }
 
 const POSITIONS: Record<string, string> = {
@@ -26,7 +17,7 @@ const POSITIONS: Record<string, string> = {
 
 const cache = new Map<string, string | null>()
 
-function positionName(value: string | null | undefined) {
+function positionName(value: string | null) {
   const trimmed = value?.trim()
   if (!trimmed) return null
   return POSITIONS[trimmed] ?? trimmed
@@ -42,14 +33,12 @@ async function updatePlayerPosition(externalId: string, position: string) {
 async function fetchPosition(externalId: string): Promise<string | null> {
   if (cache.has(externalId)) return cache.get(externalId) ?? null
   try {
-    const info = await ibisGet<IbisPlayer>(
+    const info = await ibisGet<{ Position: string | null }>(
       `/v2/api/public/players/${externalId}`
     )
     const position = positionName(info.Position)
     cache.set(externalId, position)
-    if (position) {
-      await updatePlayerPosition(externalId, position)
-    }
+    if (position) await updatePlayerPosition(externalId, position)
     return position
   } catch {
     cache.set(externalId, null)
@@ -57,9 +46,7 @@ async function fetchPosition(externalId: string): Promise<string | null> {
   }
 }
 
-async function fetchTeamPositions(
-  teamExternalId: string
-): Promise<Map<string, string | null>> {
+async function fetchTeamPositions(teamExternalId: string) {
   const team = await ibisGet<IbisTeam>(`/v2/api/public/teams/${teamExternalId}`)
   const positions = new Map<string, string | null>()
   for (const rosterPlayer of team.Players ?? []) {
@@ -98,13 +85,12 @@ export async function fillIbisPositions<
         }
         return
       } catch {
-        // Fall back to per-player fetches below.
+        // Roster lookup unavailable; fall back to per-player requests.
       }
     }
-    const queue = [...missing]
     const workers = Array.from({ length: 6 }, async () => {
       for (;;) {
-        const externalId = queue.shift()
+        const externalId = missing.shift()
         if (!externalId) return
         results.set(externalId, await fetchPosition(externalId))
       }

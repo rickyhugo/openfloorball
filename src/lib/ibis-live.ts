@@ -7,6 +7,7 @@ import type {
   LiveMatchSummary,
   LiveStatus,
 } from "./live-types"
+import { compareLiveMatches, liveDateKey } from "./live-types"
 
 const API = "https://api.innebandy.se"
 const USER_AGENT =
@@ -58,15 +59,6 @@ type IbisMatch = {
   RoundName: string | null
   Venue: string | null
   Events?: IbisMatchEvent[]
-  ShotsOnGoal?: Array<{
-    Period: number
-    ShotsHomeTeam: number
-    ShotsAwayTeam: number
-  }>
-}
-
-type IbisMatchGroup = {
-  Matches?: IbisMatch[]
 }
 
 type Session = {
@@ -147,7 +139,7 @@ async function getSession(force = false): Promise<Session> {
   return sessionPromise
 }
 
-async function signedGet<T>(path: string, retry = true): Promise<T> {
+export async function ibisGet<T>(path: string, retry = true): Promise<T> {
   const current = await getSession()
   const timestamp = String(Date.now() + current.offset)
   const nonce = randomUUID()
@@ -171,16 +163,12 @@ async function signedGet<T>(path: string, retry = true): Promise<T> {
 
   if (response.status === 401 && retry) {
     await getSession(true)
-    return signedGet<T>(path, false)
+    return ibisGet<T>(path, false)
   }
   if (!response.ok) {
     throw new Error(`iBIS ${path} failed: ${response.status}`)
   }
   return (await response.json()) as T
-}
-
-export async function ibisGet<T>(path: string): Promise<T> {
-  return signedGet<T>(path)
 }
 
 function statusOf(match: IbisMatch): LiveStatus {
@@ -213,10 +201,6 @@ function eventTeam(match: IbisMatch, event: IbisMatchEvent) {
   return "neutral" as const
 }
 
-function clockOf(event: IbisMatchEvent) {
-  return `${event.Minute}:${String(event.Second).padStart(2, "0")}`
-}
-
 function normalizeEvents(match: IbisMatch): LiveEvent[] {
   return [...(match.Events ?? [])]
     .sort(
@@ -228,16 +212,13 @@ function normalizeEvents(match: IbisMatch): LiveEvent[] {
     )
     .map((event) => {
       const kind = eventKind(event.MatchEventType)
+      const assist =
+        event.PlayerAssistName && `Assist: ${event.PlayerAssistName}`
       const detail =
         kind === "penalty"
           ? event.PenaltyName || null
           : kind === "goal"
-            ? [
-                event.PlayerName,
-                event.PlayerAssistName && `Assist: ${event.PlayerAssistName}`,
-              ]
-                .filter(Boolean)
-                .join(" · ") || null
+            ? [event.PlayerName, assist].filter(Boolean).join(" · ") || null
             : event.PlayerName || event.PenaltyName || null
       return {
         id: event.MatchEventID,
@@ -247,7 +228,7 @@ function normalizeEvents(match: IbisMatch): LiveEvent[] {
         team: eventTeam(match, event),
         period: event.Period,
         periodName: event.PeriodName,
-        time: clockOf(event),
+        time: `${event.Minute}:${String(event.Second).padStart(2, "0")}`,
         score:
           kind === "goal" &&
           event.GoalsHomeTeam !== null &&
@@ -322,12 +303,11 @@ function toLiveMatch(match: IbisMatch): LiveMatch {
     periodName: state.periodName,
     inBreak: state.inBreak,
     clock: state.clock,
-    lastEventAt: events.length
-      ? ([...(match.Events ?? [])]
-          .map((event) => event.CreatedTS)
-          .sort()
-          .at(-1) ?? null)
-      : null,
+    lastEventAt:
+      [...(match.Events ?? [])]
+        .map((event) => event.CreatedTS)
+        .sort()
+        .at(-1) ?? null,
     events,
     eventsNote: null,
   }
@@ -347,7 +327,7 @@ export async function getLiveMatch(id: number): Promise<LiveMatch> {
   const inflight = matchInflight.get(id)
   if (inflight) return inflight
 
-  const request = signedGet<IbisMatch>(`/v2/api/public/matches/${id}`)
+  const request = ibisGet<IbisMatch>(`/v2/api/public/matches/${id}`)
     .then((match) => {
       const value = toLiveMatch(match)
       matchCache.set(id, { at: Date.now(), value })
@@ -366,13 +346,8 @@ export async function getTodayLiveMatches(): Promise<LiveMatches> {
   if (todayCache && Date.now() - todayCache.at < 5_000) {
     return todayCache.value
   }
-  const date = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Europe/Stockholm",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date())
-  const groups = await signedGet<IbisMatchGroup[]>(
+  const date = liveDateKey(new Date())
+  const groups = await ibisGet<Array<{ Matches?: IbisMatch[] }>>(
     `/v2/api/public/federations/1/${date}/matches`
   )
   const matches = groups
@@ -383,21 +358,7 @@ export async function getTodayLiveMatches(): Promise<LiveMatches> {
         !NOT_LEAGUE.test(match.CompetitionName)
     )
     .map(toSummary)
-    .sort((a, b) => {
-      const rank: Record<LiveStatus, number> = {
-        live: 0,
-        upcoming: 1,
-        finished: 2,
-        cancelled: 3,
-      }
-      if (rank[a.status] !== rank[b.status]) {
-        return rank[a.status] - rank[b.status]
-      }
-      if (a.status === "finished") {
-        return b.startsAt.localeCompare(a.startsAt)
-      }
-      return a.startsAt.localeCompare(b.startsAt)
-    })
+    .sort(compareLiveMatches)
   const value = { date, matches }
   todayCache = { at: Date.now(), value }
   return value

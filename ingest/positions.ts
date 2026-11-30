@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm"
+import { and, asc, desc, eq, isNull } from "drizzle-orm"
 import { getDb } from "../src/lib/db/client"
 import { player, rosterEntry, season, teamSeason } from "../src/lib/db/schema"
 import { ibisGet } from "../src/lib/ibis-live"
@@ -20,17 +20,11 @@ const SWEDISH: Record<string, string> = {
   Winger: "Ytter",
 }
 
-function positionName(value: string | null) {
-  const trimmed = value?.trim()
-  if (!trimmed) return null
-  return SWEDISH[trimmed] ?? trimmed
-}
-
 const db = getDb()
 const [latest] = await db
   .select({ label: season.label })
   .from(season)
-  .orderBy(sql`${season.label} desc`)
+  .orderBy(desc(season.label))
   .limit(1)
 if (!latest) throw new Error("no seasons")
 
@@ -69,9 +63,10 @@ async function worker() {
       const team = await ibisGet<IbisTeam>(`/v2/api/public/teams/${externalId}`)
       const positions = new Map<string, string | null>()
       for (const rosterPlayer of team.Players ?? []) {
+        const trimmed = rosterPlayer.Position?.trim()
         positions.set(
           String(rosterPlayer.PlayerID),
-          positionName(rosterPlayer.Position)
+          trimmed ? (SWEDISH[trimmed] ?? trimmed) : null
         )
       }
       const teamPlayers = await db

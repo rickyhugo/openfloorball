@@ -1,10 +1,12 @@
 import { load } from "cheerio"
 import type {
+  FbcEvent,
   LiveEvent,
   LiveEventKind,
   LiveMatch,
   LiveMatches,
 } from "./live-types"
+import { fbcDateKey, liveDateKey, livePeriodName } from "./live-types"
 
 // FloorballConnect backs the cz/sk/lv/de sources with static category
 // pages (standings + every game) and game pages with a base64 event feed.
@@ -41,41 +43,6 @@ function crestTeamId(crestSrc: string | undefined) {
   return /^[a-z]{2,3}-[0-9a-f]+\.png$/.test(file)
     ? file.replace(".png", "")
     : null
-}
-
-const MONTHS_FBC: Record<string, number> = {
-  Jan: 0,
-  Feb: 1,
-  Mar: 2,
-  Apr: 3,
-  May: 4,
-  Jun: 5,
-  Jul: 6,
-  Aug: 7,
-  Sep: 8,
-  Oct: 9,
-  Nov: 10,
-  Dec: 11,
-}
-
-function dateKey(value: Date) {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(value)
-}
-
-// Game dates render as "Sun 22 Nov" without a year. A European floorball
-// season runs Jul-Dec (first year) and Jan-Jun (second year).
-function fbcDateKey(value: string) {
-  const match = value.match(/(\d{1,2})\s+([A-Z][a-z]{2})/)
-  if (!match) return null
-  const month = MONTHS_FBC[match[2]]
-  if (month === undefined) return null
-  const year = month >= 7 ? 2026 : 2027
-  return `${year}-${String(month + 1).padStart(2, "0")}-${String(match[1]).padStart(2, "0")}`
 }
 
 function zonedToIso(dateKey: string, time: string) {
@@ -125,18 +92,6 @@ type FbcGame = {
   homeScore: number | null
   awayScore: number | null
   venue: string | null
-}
-
-type FbcEvent = {
-  minute: string
-  period: number
-  team: string | null
-  side: "home" | "away" | "break"
-  score: string | null
-  event_kind: string
-  title: string
-  assist: string | null
-  tag: string | null
 }
 
 async function fetchFcGames(source: "cz" | "sk" | "lv" | "de") {
@@ -237,7 +192,8 @@ function toSummary(game: FbcGame, source: "cz" | "sk" | "lv" | "de") {
 export async function getFcLiveMatches(
   source: "cz" | "sk" | "lv" | "de"
 ): Promise<LiveMatches> {
-  const [games, today] = [await fcGames(source), dateKey(new Date())]
+  const games = await fcGames(source)
+  const today = liveDateKey(new Date())
   return {
     date: today,
     matches: games
@@ -245,12 +201,6 @@ export async function getFcLiveMatches(
       .map((game) => toSummary(game, source))
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
   }
-}
-
-function fcPeriodName(period: number) {
-  if (period === 4) return "Förlängning"
-  if (period >= 5) return "Straffar"
-  return `Period ${period}`
 }
 
 function eventMinute(minute: string) {
@@ -319,7 +269,7 @@ function normalizeFcEvents(events: FbcEvent[]): LiveEvent[] {
               ? "away"
               : "neutral",
         period,
-        periodName: fcPeriodName(period),
+        periodName: livePeriodName(period),
         time: event.minute,
         score: score
           ? { home: Number(score[1]), away: Number(score[2]) }
@@ -379,14 +329,14 @@ export async function getFcLiveMatch(
       detail: null,
       team: "neutral",
       period: finalEvent?.period ?? 3,
-      periodName: finalEvent?.periodName ?? fcPeriodName(3),
+      periodName: finalEvent?.periodName ?? livePeriodName(3),
       time: "Slut",
       score: null,
     })
   }
   const last = events.at(-1)
 
-  const value: LiveMatch = {
+  const value = {
     ...toSummary(game, source),
     venue: game.venue,
     period: last?.period ?? 0,

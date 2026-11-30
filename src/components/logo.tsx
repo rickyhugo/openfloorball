@@ -1,8 +1,8 @@
-import * as React from "react"
+import type * as React from "react"
 
 import { cn } from "@/lib/utils"
 
-function Logo({ className, ...props }: React.ComponentProps<"svg">) {
+export function Logo({ className, ...props }: React.ComponentProps<"svg">) {
   return (
     <svg
       viewBox="0 0 32 32"
@@ -21,5 +21,3 @@ function Logo({ className, ...props }: React.ComponentProps<"svg">) {
     </svg>
   )
 }
-
-export { Logo }

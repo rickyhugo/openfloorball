@@ -18,7 +18,6 @@ const match = await getLiveMatch(source, id).catch((error) => {
 if (!match) return Astro.redirect("/live")
 
 const title = `${match.home.name} - ${match.away.name}`
-const external = match.competitionHref?.startsWith("http")
 ---
 
 <Layout
