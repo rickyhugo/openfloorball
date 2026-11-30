@@ -4,6 +4,7 @@ import { StandingTable } from "@/components/standings-table"
 import { getCompetition } from "@/lib/db/queries"
 import { PageHeader } from "@/components/page-header"
 import { LeaderboardCard } from "@/components/leaderboard-card"
+import { FilterSelect, type FilterOption } from "@/components/filter-dropdown"
 import { Badge } from "@/components/ui/badge"
 import {
   Table,
@@ -19,15 +20,22 @@ export const prerender = false
 const { id } = Astro.params
 if (!id) return Astro.redirect("/")
 
-const data = await getCompetition(id)
+const params = Astro.url.searchParams
+const data = await getCompetition(id, params.get("season") ?? undefined)
 if (!data) return Astro.redirect("/")
+
+const seasonOptions: FilterOption[] = data.seasons.map((label) => ({
+  value: label,
+  label,
+}))
+const currentParams = Object.fromEntries(params)
 
 const standingRows = data.standings.map((row) => ({
   position: row.position,
   teamId: row.teamId,
   teamExternalId: row.teamExternalId,
   teamName: row.teamName,
-  teamHref: `/lag/${id}/${row.teamExternalId}`,
+  teamHref: `/lag/${data.seasonCompetitionExternalId}/${row.teamExternalId}`,
   played: row.played,
   regulationWins: row.regulationWins,
   overtimeWins: row.overtimeWins,
@@ -257,8 +265,21 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
         { label: data.categoryName ?? data.name },
       ]}
       title={data.name}
-      description={`${data.name} · ${data.seasonLabel} · ${standingRows.length} lag · Källa: ${sourceUrl}`}
-    />
+      description={`${data.name} · Säsong ${data.seasonLabel} · ${standingRows.length} lag · Källa: ${sourceUrl}`}
+    >
+      <span class="text-xs tracking-wider text-muted-foreground uppercase">
+        Säsong
+      </span>
+      <FilterSelect
+        label="Säsong"
+        param="season"
+        value={data.seasonLabel}
+        options={seasonOptions}
+        params={currentParams}
+        basePath={`/serie/${id}`}
+        client:load
+      />
+    </PageHeader>
 
     <dl
       class:list={[
@@ -443,7 +464,7 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
           {nextRound.games.map((game) => (
             <li class="grid grid-cols-[1fr_auto_1fr] items-baseline gap-3 px-1 py-2.5 text-sm">
               <a
-                href={`/lag/${id}/${game.homeTeamExternalId}`}
+                href={`/lag/${data.seasonCompetitionExternalId}/${game.homeTeamExternalId}`}
                 class="truncate text-right hover:underline"
               >
                 {game.homeName}
@@ -454,7 +475,7 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
                   : "Tid ej satt"}
               </span>
               <a
-                href={`/lag/${id}/${game.awayTeamExternalId}`}
+                href={`/lag/${data.seasonCompetitionExternalId}/${game.awayTeamExternalId}`}
                 class="truncate hover:underline"
               >
                 {game.awayName}
@@ -517,7 +538,7 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
                   <li id={`match-${game.externalId}`} class="scroll-mt-24">
                     <div class="grid grid-cols-[1fr_auto_1fr] items-baseline gap-3 px-1 text-sm">
                       <a
-                        href={`/lag/${id}/${game.homeTeamExternalId}`}
+                        href={`/lag/${data.seasonCompetitionExternalId}/${game.homeTeamExternalId}`}
                         class="truncate text-right hover:underline"
                       >
                         {game.homeName}
@@ -534,7 +555,7 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
                         </span>
                       </a>
                       <a
-                        href={`/lag/${id}/${game.awayTeamExternalId}`}
+                        href={`/lag/${data.seasonCompetitionExternalId}/${game.awayTeamExternalId}`}
                         class="truncate hover:underline"
                       >
                         {game.awayName}
@@ -563,7 +584,7 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
           {upcoming.slice(0, 12).map((game) => (
             <li class="grid grid-cols-[1fr_auto_1fr] items-baseline gap-3 py-2.5 text-sm">
               <a
-                href={`/lag/${id}/${game.homeTeamExternalId}`}
+                href={`/lag/${data.seasonCompetitionExternalId}/${game.homeTeamExternalId}`}
                 class="truncate text-right hover:underline"
               >
                 {game.homeName}
@@ -575,7 +596,7 @@ const tdStrong = "py-2.5 text-right font-semibold tabular-nums"
                 {formatDate(game.startsAt)}
               </span>
               <a
-                href={`/lag/${id}/${game.awayTeamExternalId}`}
+                href={`/lag/${data.seasonCompetitionExternalId}/${game.awayTeamExternalId}`}
                 class="truncate hover:underline"
               >
                 {game.awayName}

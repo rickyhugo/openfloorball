@@ -56,9 +56,53 @@ export async function listCompetitions() {
     .orderBy(asc(competition.categoryName), asc(competition.name))
 }
 
-export async function getCompetition(externalId: string) {
+function normalizeCompetitionText(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+const competitionTokenAliases: Record<string, string> = {
+  herrar: "herr",
+  damer: "dam",
+  div: "division",
+  division: "division",
+}
+
+function competitionFamilyKey({
+  source,
+  countryId,
+  name,
+  regionName,
+}: {
+  source: string
+  countryId: string
+  name: string
+  regionName: string | null
+}) {
+  const tokens = [
+    ...new Set(
+      normalizeCompetitionText(name)
+        .split(" ")
+        .filter(Boolean)
+        .map((token) => competitionTokenAliases[token] ?? token)
+    ),
+  ].sort()
+  return [
+    source,
+    countryId,
+    normalizeCompetitionText(regionName ?? ""),
+    tokens.join(" "),
+  ].join("\u0000")
+}
+
+export async function getCompetition(externalId: string, seasonLabel?: string) {
   const db = getDb()
-  const [record] = await db
+  const [identity] = await db
     .select({
       competitionId: competition.id,
       name: competition.name,
@@ -67,21 +111,84 @@ export async function getCompetition(externalId: string) {
       logoUrl: competition.logoUrl,
       source: competition.source,
       countryId: competition.countryId,
-      seasonId: season.id,
-      seasonLabel: season.label,
+      regionName: competition.regionName,
     })
     .from(competition)
-    .innerJoin(season, eq(season.competitionId, competition.id))
+    .where(eq(competition.externalId, externalId))
+    .limit(1)
+
+  if (!identity) return null
+
+  const leagueRows = await db
+    .select({
+      id: competition.id,
+      externalId: competition.externalId,
+      name: competition.name,
+      regionName: competition.regionName,
+      source: competition.source,
+      countryId: competition.countryId,
+    })
+    .from(competition)
     .where(
       and(
-        eq(competition.externalId, externalId),
+        eq(competition.source, identity.source),
+        eq(competition.countryId, identity.countryId)
+      )
+    )
+
+  const familyKey = competitionFamilyKey(identity)
+  const siblings = leagueRows.filter(
+    (row) => competitionFamilyKey(row) === familyKey
+  )
+  const siblingsById = new Map(siblings.map((row) => [row.id, row]))
+
+  const seasonRows = await db
+    .select({
+      id: season.id,
+      label: season.label,
+      competitionId: season.competitionId,
+    })
+    .from(season)
+    .where(
+      and(
+        inArray(
+          season.competitionId,
+          siblings.map((row) => row.id)
+        ),
         eq(season.phase, "regular_season")
       )
     )
-    .orderBy(desc(season.label))
-    .limit(1)
+    .orderBy(desc(season.label), desc(season.createdAt))
 
-  if (!record) return null
+  const labels = [...new Set(seasonRows.map((row) => row.label))]
+  const selectedLabel =
+    seasonLabel && labels.includes(seasonLabel) ? seasonLabel : labels[0]
+  const identityRegion = normalizeCompetitionText(identity.regionName ?? "")
+  const selected =
+    seasonRows.find(
+      (row) =>
+        row.label === selectedLabel &&
+        row.competitionId === identity.competitionId
+    ) ??
+    seasonRows.find(
+      (row) =>
+        row.label === selectedLabel &&
+        normalizeCompetitionText(
+          siblingsById.get(row.competitionId)?.regionName ?? ""
+        ) === identityRegion
+    ) ??
+    seasonRows.find((row) => row.label === selectedLabel) ??
+    seasonRows[0]
+  if (!selected) return null
+
+  const record = {
+    ...identity,
+    seasonId: selected.id,
+    seasonLabel: selected.label,
+    seasonCompetitionExternalId:
+      siblingsById.get(selected.competitionId)?.externalId ?? externalId,
+    seasons: labels,
+  }
 
   const standings = await db
     .select({
