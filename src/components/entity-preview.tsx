@@ -8,6 +8,7 @@ import {
   HoverCardTrigger,
 } from "@/components/ui/hover-card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ArrowRight } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 
 const PREVIEW_TTL = 60_000
@@ -26,6 +27,7 @@ type PlayerRow = {
 }
 
 type PlayerPreview = {
+  externalId: string
   name: string
   imageUrl: string | null
   position: string | null
@@ -44,6 +46,8 @@ type TeamResult = {
 }
 
 type TeamPreview = {
+  externalId: string
+  competitionExternalId: string
   name: string
   teamName: string
   club: string
@@ -272,9 +276,13 @@ function PlayerCard({ data }: { data: PlayerPreview }) {
           Ingen statistik för säsongen.
         </p>
       )}
-      <p className="mt-2 text-[0.65rem] text-muted-foreground">
-        Öppna spelarprofil →
-      </p>
+      <a
+        href={`/spelare/${data.externalId}`}
+        className="mt-2 flex items-center gap-1 border-t pt-2 text-[0.65rem] text-muted-foreground transition-colors hover:text-foreground"
+      >
+        Öppna spelarprofil
+        <ArrowRight size={10} aria-hidden="true" />
+      </a>
     </div>
   )
 }
@@ -389,9 +397,13 @@ function TeamCard({ data }: { data: TeamPreview }) {
           </p>
         )}
       </div>
-      <p className="mt-2 text-[0.65rem] text-muted-foreground">
-        Öppna lagprofil →
-      </p>
+      <a
+        href={`/lag/${data.competitionExternalId}/${data.externalId}`}
+        className="mt-2 flex items-center gap-1 border-t pt-2 text-[0.65rem] text-muted-foreground transition-colors hover:text-foreground"
+      >
+        Öppna lagprofil
+        <ArrowRight size={10} aria-hidden="true" />
+      </a>
     </div>
   )
 }
