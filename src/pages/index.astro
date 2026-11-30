@@ -155,29 +155,50 @@ const chip =
 
     <SectionNav client:load items={sectionNav} />
 
-    <nav
-      aria-label="Toppserier och länder"
-      class="-mx-4 mt-4 flex items-center gap-1.5 overflow-x-auto px-4 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0"
+    <section
+      id="genvagar"
+      aria-label="Genvägar"
+      class="mt-6 scroll-mt-14 border md:scroll-mt-0"
     >
-      {topLeagues.map((league) => (
-        <a href={league.href} title={league.title} class={chip}>
-          <span class="truncate">{league.label}</span>
-        </a>
-      ))}
-      <span aria-hidden="true" class="mx-1 h-5 w-px shrink-0 bg-border" />
-      {countries.map((country) => (
-        <a
-          href={`/land/${country.id}`}
-          title={`Alla serier i ${country.name}`}
-          class={`${chip} text-muted-foreground hover:text-foreground`}
-        >
-          <span class="truncate">
-            <span class="sr-only">Alla serier i </span>
-            {country.name}
-          </span>
-        </a>
-      ))}
-    </nav>
+      <div class="grid gap-5 p-4 lg:grid-cols-2">
+        <div>
+          <div class="flex items-baseline justify-between gap-3">
+            <h2 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+              Toppligor
+            </h2>
+            <a href="/serier" class={sectionLink}>
+              Serier
+            </a>
+          </div>
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            {topLeagues.map((league) => (
+              <a href={league.href} title={league.title} class={chip}>
+                <span class="truncate">{league.label}</span>
+              </a>
+            ))}
+          </div>
+        </div>
+        <div>
+          <h2 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+            Länder
+          </h2>
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            {countries.map((country) => (
+              <a
+                href={`/land/${country.id}`}
+                title={`Alla serier i ${country.name}`}
+                class={`${chip} text-muted-foreground hover:text-foreground`}
+              >
+                <span class="truncate">
+                  <span class="sr-only">Alla serier i </span>
+                  {country.name}
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
 
     {live && live.matches.length > 0 ? (
       <section id="idag" class="mt-8 scroll-mt-14 md:scroll-mt-0">
