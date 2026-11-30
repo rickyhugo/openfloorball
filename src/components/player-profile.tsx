@@ -660,7 +660,7 @@ export function PlayerProfile({
     : [
         { label: "Matcher", value: String(currentSkaterTotals.matches) },
         { label: "Mål", value: String(currentSkaterTotals.goals) },
-        { label: "Assists", value: String(currentSkaterTotals.assists) },
+        { label: "Assist", value: String(currentSkaterTotals.assists) },
         { label: "Poäng", value: String(currentSkaterTotals.points) },
         {
           label: "Utvisning",
@@ -742,7 +742,7 @@ export function PlayerProfile({
         { label: "Säsonger", value: String(seasons.length) },
         { label: "Matcher", value: String(careerSkater.matches) },
         { label: "Mål", value: String(careerSkater.goals) },
-        { label: "Assists", value: String(careerSkater.assists) },
+        { label: "Assist", value: String(careerSkater.assists) },
         { label: "Poäng", value: String(careerSkater.points) },
         { label: "Utv", value: String(careerSkater.penaltyMinutes) },
       ]
