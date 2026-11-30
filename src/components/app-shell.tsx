@@ -108,7 +108,7 @@ function ThemeToggle() {
 const SECTION_ICONS: Record<string, React.ElementType> = {
   Start: House,
   Live: Broadcast,
-  "Alla serier": Rows,
+  Serier: Rows,
   Statistik: ChartBar,
   Spelare: Users,
 }

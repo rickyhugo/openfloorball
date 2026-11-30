@@ -32,7 +32,7 @@ const QUICK_LINKS: Array<{
 }> = [
   { label: "Start", href: "/", icon: House },
   { label: "Live", href: "/live", icon: Broadcast },
-  { label: "Alla serier", href: "/serier", icon: Rows },
+  { label: "Serier", href: "/serier", icon: Rows },
   { label: "Statistik", href: "/statistik", icon: ChartBar },
   { label: "Spelare", href: "/spelare", icon: Users },
 ]

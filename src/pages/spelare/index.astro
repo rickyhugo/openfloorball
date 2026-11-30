@@ -3,6 +3,7 @@ import Layout from "@/layouts/main.astro"
 import { PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
 import { SearchIcon } from "@/components/search-icon"
+import { FilterSelect, type FilterOption } from "@/components/filter-dropdown"
 import { PlayerPreviewLink } from "@/components/entity-preview"
 import { listCompetitions, listCountries, listPlayers } from "@/lib/db/queries"
 
@@ -46,9 +47,17 @@ function listHref(next: { q?: string; land?: string; page?: number }) {
   return search.size > 0 ? `/spelare?${search.toString()}` : "/spelare"
 }
 
-const pill =
-  "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors"
-const pillActive = "border-foreground bg-foreground text-background"
+const currentParams = Object.fromEntries(Astro.url.searchParams) as Record<
+  string,
+  string
+>
+const countryOptions: FilterOption[] = [
+  { value: "", label: "Alla länder" },
+  ...countries.map((country) => ({
+    value: country.id,
+    label: country.name,
+  })),
+]
 const pageLink =
   "underline decoration-border underline-offset-4 hover:text-foreground"
 ---
@@ -58,58 +67,70 @@ const pageLink =
     <PageHeader
       eyebrow={[{ href: "/", label: "Start" }, { label: "Spelare" }]}
       title="Spelare"
-      description="Hitta spelare i alla länder och serier."
     />
 
-    <section class="mt-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-      <form
-        method="get"
-        action="/spelare"
-        class="flex h-8 w-full min-w-0 gap-2 lg:max-w-sm"
-      >
-        {land ? <input type="hidden" name="land" value={land} /> : null}
-        <label class="relative min-w-0 flex-1">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" />
-          <input
-            name="q"
-            type="search"
-            value={q}
-            placeholder="Sök spelare"
-            aria-label="Sök spelare"
-            autocomplete="off"
-            spellcheck="false"
-            class="h-8 w-full rounded-none border bg-background pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring"
-          />
-        </label>
-        <button
-          type="submit"
-          class="h-8 shrink-0 border bg-background px-3 text-xs font-medium transition-colors hover:bg-muted"
-        >
-          Sök
-        </button>
-      </form>
-
-      <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <span class="text-xs tracking-wider text-muted-foreground uppercase">
-          Land
-        </span>
-        <a
-          href={listHref({ land: "" })}
-          class:list={[pill, !land ? pillActive : "hover:bg-muted"]}
-        >
-          Alla länder
-        </a>
-        {countries.map((country) => (
-          <a
-            href={listHref({ land: country.id })}
-            class:list={[
-              pill,
-              land === country.id ? pillActive : "hover:bg-muted",
-            ]}
+    <section class="mt-6 border">
+      <div class="flex flex-col gap-4 p-4">
+        <div class="flex items-baseline justify-between gap-3">
+          <h2 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+            Filtrera
+          </h2>
+          {land || q ? (
+            <a
+              href="/spelare"
+              class="text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
+            >
+              Rensa alla
+            </a>
+          ) : null}
+        </div>
+        <div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <form
+            method="get"
+            action="/spelare"
+            class="flex min-w-0 flex-col gap-1"
           >
-            {country.name}
-          </a>
-        ))}
+            {land ? <input type="hidden" name="land" value={land} /> : null}
+            <span class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+              Sök
+            </span>
+            <div class="flex gap-2">
+              <label class="relative min-w-0 flex-1">
+                <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  name="q"
+                  type="search"
+                  value={q}
+                  placeholder="Sök spelare"
+                  aria-label="Sök spelare"
+                  autocomplete="off"
+                  spellcheck="false"
+                  class="h-8 w-full rounded-none border bg-background pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring"
+                />
+              </label>
+              <button
+                type="submit"
+                class="h-8 shrink-0 border bg-background px-3 text-xs font-medium transition-colors hover:bg-muted"
+              >
+                Sök
+              </button>
+            </div>
+          </form>
+          <div class="flex min-w-0 flex-col gap-1">
+            <span class="text-[0.65rem] font-medium tracking-wider text-muted-foreground uppercase">
+              Land
+            </span>
+            <FilterSelect
+              label="Land"
+              param="land"
+              value={land}
+              options={countryOptions}
+              params={currentParams}
+              basePath="/spelare"
+              client:load
+            />
+          </div>
+        </div>
       </div>
     </section>
 
