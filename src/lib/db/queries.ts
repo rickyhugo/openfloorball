@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { getDb } from "./client"
-import { fillIbisPositions } from "../player-positions"
+import { fillIbisPositions, getIbisPlayerProfile } from "../player-positions"
 import {
   club,
   competition,
@@ -713,15 +713,15 @@ export async function getPlayer(externalId: string) {
     .where(eq(player.id, person.id))
     .orderBy(desc(season.label), asc(competition.name))
 
-  const [ranks, [personWithPosition]] = await Promise.all([
+  const [ranks, profile] = await Promise.all([
     getPlayerSeasonRanks(person.id, rows),
-    fillIbisPositions(person.source, [
-      { playerExternalId: person.externalId, position: person.position },
-    ]),
+    person.source === "ibis"
+      ? getIbisPlayerProfile(person.externalId, person.position)
+      : Promise.resolve({ position: person.position, age: null }),
   ])
 
   return {
-    person: { ...person, position: personWithPosition?.position ?? null },
+    person: { ...person, position: profile.position, age: profile.age },
     rows,
     ranks,
   }

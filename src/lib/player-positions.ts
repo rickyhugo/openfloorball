@@ -7,6 +7,16 @@ type IbisTeam = {
   Players?: Array<{ PlayerID: number; Position: string | null }>
 }
 
+type IbisPlayer = {
+  Position?: string | null
+  Age?: number
+}
+
+export type IbisPlayerProfile = {
+  position: string | null
+  age: number | null
+}
+
 const POSITIONS: Record<string, string> = {
   Goalkeeper: "Målvakt",
   Defender: "Back",
@@ -16,6 +26,11 @@ const POSITIONS: Record<string, string> = {
 }
 
 const cache = new Map<string, string | null>()
+const profileCache = new Map<
+  string,
+  { at: number; profile: IbisPlayerProfile }
+>()
+const PROFILE_TTL = 6 * 60 * 60 * 1_000
 
 function positionName(value: string | null) {
   const trimmed = value?.trim()
@@ -43,6 +58,30 @@ async function fetchPosition(externalId: string): Promise<string | null> {
   } catch {
     cache.set(externalId, null)
     return null
+  }
+}
+
+export async function getIbisPlayerProfile(
+  externalId: string,
+  fallbackPosition: string | null
+): Promise<IbisPlayerProfile> {
+  const cached = profileCache.get(externalId)
+  if (cached && Date.now() - cached.at < PROFILE_TTL) return cached.profile
+
+  try {
+    const info = await Promise.race([
+      ibisGet<IbisPlayer>(`/v2/api/public/players/${externalId}`),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_000)),
+    ])
+    if (!info) return { position: fallbackPosition, age: null }
+    const position = positionName(info.Position ?? null)
+    const age = typeof info.Age === "number" ? info.Age : null
+    if (position) await updatePlayerPosition(externalId, position)
+    const profile = { position: position ?? fallbackPosition, age }
+    profileCache.set(externalId, { at: Date.now(), profile })
+    return profile
+  } catch {
+    return { position: fallbackPosition, age: null }
   }
 }
 

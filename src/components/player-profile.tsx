@@ -44,6 +44,7 @@ type Person = {
   name: string
   imageUrl: string | null
   position: string | null
+  age: number | null
 }
 
 const ALL = "all"
@@ -855,6 +856,12 @@ export function PlayerProfile({
             <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
               {person.position ? (
                 <Badge variant="outline">{person.position}</Badge>
+              ) : null}
+              {person.age !== null ? (
+                <>
+                  <span>{person.age} år</span>
+                  <span aria-hidden="true">·</span>
+                </>
               ) : null}
               <a
                 href={`/lag/${latest.competitionExternalId}/${latest.teamExternalId}`}
