@@ -19,7 +19,7 @@ function TeamLink({
   team: LiveMatchSummary["home"]
   className?: string
 }) {
-  const classes = cn("min-w-0 truncate", className)
+  const classes = cn(className)
   return team.href ? (
     <a href={team.href} className={cn(classes, "hover:underline")}>
       {team.name}
@@ -59,15 +59,18 @@ function Row({ match }: { match: LiveMatchSummary }) {
           </Badge>
         ) : null}
       </div>
-      <div className="mt-1 grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm font-medium">
-        <TeamLink team={match.home} />
+      <div className="mt-1 flex min-w-0 items-center justify-between gap-3 text-sm font-medium">
+        <p className="min-w-0 truncate">
+          <TeamLink team={match.home} />
+          <span className="text-muted-foreground"> – </span>
+          <TeamLink team={match.away} />
+        </p>
         <a
           href={matchHref}
-          className="w-12 text-center font-semibold tabular-nums"
+          className="w-12 shrink-0 text-right font-semibold tabular-nums"
         >
           {center}
         </a>
-        <TeamLink team={match.away} />
       </div>
     </div>
   )
