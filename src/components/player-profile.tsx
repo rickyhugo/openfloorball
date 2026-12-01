@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
+import type { PlayerSeasonRank } from "@/lib/db/queries"
 
 type PlayerRow = {
   competitionName: string
@@ -104,6 +105,8 @@ type StatGroup = StatValues & {
   leagueLabel: string
   leagueExternalId: string
   teams: Map<string, TeamInfo>
+  competitionExternalIds: Set<string>
+  rank: PlayerSeasonRank | null
 }
 
 const EMPTY_STATS: StatValues = {
@@ -128,6 +131,16 @@ function savePercentage(
   )
 }
 
+function topPercent(rank: number, peers: number) {
+  return Math.max(1, Math.round((rank / peers) * 100))
+}
+
+function rankLabel(rank: PlayerSeasonRank) {
+  const percentile =
+    rank.peers >= 10 ? ` · topp ${topPercent(rank.rank, rank.peers)} %` : ""
+  return `#${rank.rank} av ${rank.peers}${percentile}`
+}
+
 // Goalie rows also fill "matches", and skaters can have a single goalie cameo.
 function detectGoalie(position: string | null, rows: PlayerRow[]) {
   if (!rows.some((row) => row.goalieMatches !== null)) return false
@@ -136,8 +149,7 @@ function detectGoalie(position: string | null, rows: PlayerRow[]) {
   const matches = sum(rows.map((row) => row.matches))
   if (goalieMatches === 0) return matches === 0
   const goals = sum(rows.map((row) => row.goals))
-  const assists = sum(rows.map((row) => row.assists))
-  if (goals + assists > 0) return false
+  if (goals > 0) return false
   return goalieMatches * 2 >= matches
 }
 
@@ -393,14 +405,19 @@ function BreakdownTable({
               <TableCell className="whitespace-nowrap tabular-nums">
                 {group.seasonLabel}
               </TableCell>
-              <TableCell className="max-w-52 truncate">
+              <TableCell className="max-w-52">
                 <a
                   href={`/serie/${group.leagueExternalId}`}
                   title={group.leagueLabel}
-                  className="underline decoration-border underline-offset-4 hover:text-foreground"
+                  className="block truncate underline decoration-border underline-offset-4 hover:text-foreground"
                 >
                   {group.leagueLabel}
                 </a>
+                {group.rank ? (
+                  <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums">
+                    {rankLabel(group.rank)}
+                  </span>
+                ) : null}
               </TableCell>
               <TableCell className="hidden max-w-52 truncate text-muted-foreground sm:table-cell">
                 {[...group.teams.values()].map((team, index) => (
@@ -448,9 +465,11 @@ function BreakdownTable({
 export function PlayerProfile({
   person,
   rows,
+  ranks,
 }: {
   person: Person
   rows: PlayerRow[]
+  ranks: PlayerSeasonRank[]
 }) {
   const seasons = React.useMemo(
     () => [...new Set(rows.map((row) => row.seasonLabel))].sort().reverse(),
@@ -513,6 +532,17 @@ export function PlayerProfile({
     [allLeagues]
   )
 
+  const rankIndex = React.useMemo(
+    () =>
+      new Map<string, PlayerSeasonRank>(
+        ranks.map((rank) => [
+          `${rank.role}|${rank.seasonLabel}|${rank.competitionExternalId}`,
+          rank,
+        ])
+      ),
+    [ranks]
+  )
+
   function groupsFor(source: PlayerRow[], goalie: boolean) {
     const map = new Map<string, StatGroup>()
     for (const row of source) {
@@ -527,7 +557,10 @@ export function PlayerProfile({
           leagueLabel: leagueLabels.get(leagueKey(row)) ?? row.competitionName,
           leagueExternalId: row.competitionExternalId,
           teams: new Map<string, TeamInfo>(),
+          competitionExternalIds: new Set<string>(),
+          rank: null,
         } satisfies StatGroup)
+      group.competitionExternalIds.add(row.competitionExternalId)
       group.teams.set(`${row.competitionExternalId}|${row.teamExternalId}`, {
         name: row.teamName,
         teamExternalId: row.teamExternalId,
@@ -548,11 +581,22 @@ export function PlayerProfile({
       }
       map.set(key, group)
     }
-    return [...map.values()].sort(
-      (a, b) =>
-        b.seasonLabel.localeCompare(a.seasonLabel) ||
-        a.leagueLabel.localeCompare(b.leagueLabel, "sv")
-    )
+    return [...map.values()]
+      .map((group) => {
+        if (group.competitionExternalIds.size === 1) {
+          const [competitionExternalId] = group.competitionExternalIds
+          group.rank =
+            rankIndex.get(
+              `${goalie ? "goalie" : "skater"}|${group.seasonLabel}|${competitionExternalId}`
+            ) ?? null
+        }
+        return group
+      })
+      .sort(
+        (a, b) =>
+          b.seasonLabel.localeCompare(a.seasonLabel) ||
+          a.leagueLabel.localeCompare(b.leagueLabel, "sv")
+      )
   }
 
   const skaterGroups = groupsFor(skaterRows, false)
@@ -591,6 +635,42 @@ export function PlayerProfile({
   const currentGoalieRows = latestSeasonRows.filter(
     (row) => row.goalieMatches !== null
   )
+
+  const mainRole = currentGoalie ? "goalie" : "skater"
+
+  function competitionNameFor(rank: PlayerSeasonRank) {
+    return rows.find(
+      (row) =>
+        row.seasonLabel === rank.seasonLabel &&
+        row.competitionExternalId === rank.competitionExternalId
+    )?.competitionName
+  }
+
+  const latestRanks = ranks.filter(
+    (rank) => rank.seasonLabel === latestSeason && rank.role === mainRole
+  )
+  const latestRank =
+    latestRanks.find(
+      (rank) => rank.competitionExternalId === latest?.competitionExternalId
+    ) ??
+    latestRanks.sort((a, b) => b.peers - a.peers)[0] ??
+    null
+  const latestRankCompetitionName = latestRank
+    ? competitionNameFor(latestRank)
+    : null
+
+  const bestRank =
+    ranks
+      .filter((rank) => rank.role === mainRole && rank.peers >= 10)
+      .sort((a, b) => a.rank - b.rank || b.peers - a.peers)[0] ?? null
+  const bestRankCompetitionName = bestRank ? competitionNameFor(bestRank) : null
+  const bestRankIsLatest =
+    bestRank != null &&
+    latestRank != null &&
+    bestRank.seasonLabel === latestRank.seasonLabel &&
+    bestRank.competitionExternalId === latestRank.competitionExternalId &&
+    bestRank.rank === latestRank.rank &&
+    bestRank.peers === latestRank.peers
 
   const latestCompetitions = React.useMemo(() => {
     const map = new Map<string, CompetitionSummary>()
@@ -805,6 +885,15 @@ export function PlayerProfile({
               {latest.clubName}
             </p>
           </div>
+          {latestRank && latestRankCompetitionName ? (
+            <p className="mt-2 text-sm text-muted-foreground">
+              Placering: #{latestRank.rank} av {latestRank.peers} i{" "}
+              {latestRankCompetitionName}
+              {latestRank.peers >= 10
+                ? ` · topp ${topPercent(latestRank.rank, latestRank.peers)} %`
+                : null}
+            </p>
+          ) : null}
           {currentGoalie || currentSkaterRows.length > 0 ? (
             <div className="mt-3">
               <StatGrid
@@ -855,6 +944,13 @@ export function PlayerProfile({
           <p className="mt-1 text-sm text-muted-foreground">
             Alla säsonger och serier. Filtrera för att följa utvecklingen.
           </p>
+          {bestRank && bestRankCompetitionName && !bestRankIsLatest ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Bästa placering: #{bestRank.rank} av {bestRank.peers} i{" "}
+              {bestRankCompetitionName} {bestRank.seasonLabel} · topp{" "}
+              {topPercent(bestRank.rank, bestRank.peers)} %
+            </p>
+          ) : null}
         </div>
 
         <div className="mt-4 flex flex-col gap-3 sm:flex-row">
@@ -880,6 +976,14 @@ export function PlayerProfile({
             ]}
           />
         </div>
+
+        {ranks.length > 0 ? (
+          <p className="mt-4 max-w-2xl text-xs text-muted-foreground">
+            Placeringar bygger på poäng och räknas bland spelare med minst 5
+            matcher i samma serie och säsong. Målvakter med minst 3 matcher
+            räknas efter räddningsprocent.
+          </p>
+        ) : null}
 
         {skaterRows.length > 0 ? (
           <div className="mt-8">

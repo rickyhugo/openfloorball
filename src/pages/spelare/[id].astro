@@ -12,7 +12,7 @@ if (!id) return Astro.redirect("/")
 const data = await getPlayer(id)
 if (!data) return Astro.redirect("/")
 
-const { person, rows } = data
+const { person, rows, ranks } = data
 const latest = rows[0]
 const crumbs: Crumb[] = latest
   ? [
@@ -44,6 +44,6 @@ const crumbs: Crumb[] = latest
       <Breadcrumbs items={crumbs} />
     </div>
 
-    <PlayerProfile person={person} rows={rows} client:load />
+    <PlayerProfile person={person} rows={rows} ranks={ranks} client:load />
   </div>
 </Layout>

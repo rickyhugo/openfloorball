@@ -494,6 +494,157 @@ export async function getTeamPreview(
   return { ...record, standing: standing ?? null, games }
 }
 
+export type PlayerSeasonRank = {
+  seasonLabel: string
+  competitionExternalId: string
+  role: "skater" | "goalie"
+  rank: number
+  peers: number
+}
+
+type PlayerSeasonRankRow = {
+  seasonLabel: string
+  competitionExternalId: string
+  rank: number
+  peers: number
+}
+
+async function getPlayerSeasonRanks(
+  playerId: string,
+  rows: Array<{ seasonId: string; competitionId: string }>
+): Promise<PlayerSeasonRank[]> {
+  const pairs = [
+    ...new Map(
+      rows.map(
+        (row) =>
+          [
+            `${row.seasonId}|${row.competitionId}`,
+            { seasonId: row.seasonId, competitionId: row.competitionId },
+          ] as const
+      )
+    ).values(),
+  ]
+  if (pairs.length === 0) return []
+  const filter = sql.join(
+    pairs.map(
+      ({ seasonId, competitionId }) =>
+        sql`(${seasonId}::uuid, ${competitionId}::uuid)`
+    ),
+    sql`, `
+  )
+  const db = getDb()
+  const [skaterResult, goalieResult] = await Promise.all([
+    db.execute<PlayerSeasonRankRow>(sql`
+      with aggregated as (
+        select
+          pcs.player_id,
+          pcs.season_id,
+          s.competition_id,
+          s.label as season_label,
+          c.external_id as competition_external_id,
+          sum(pcs.matches) as matches,
+          sum(pcs.goals) as goals,
+          sum(pcs.points) as points
+        from player_competition_stat pcs
+        inner join season s on s.id = pcs.season_id
+        inner join competition c on c.id = s.competition_id
+        where (pcs.season_id, s.competition_id) in (${filter})
+        group by
+          pcs.player_id,
+          pcs.season_id,
+          s.competition_id,
+          s.label,
+          c.external_id
+        having sum(pcs.matches) >= 5
+      ),
+      ranked as (
+        select
+          aggregated.player_id,
+          aggregated.season_label,
+          aggregated.competition_external_id,
+          rank() over (
+            partition by aggregated.season_id, aggregated.competition_id
+            order by
+              aggregated.points desc,
+              aggregated.goals desc,
+              aggregated.matches asc
+          ) as ranking,
+          count(*) over (
+            partition by aggregated.season_id, aggregated.competition_id
+          ) as peers
+        from aggregated
+      )
+      select
+        ranked.season_label as "seasonLabel",
+        ranked.competition_external_id as "competitionExternalId",
+        ranked.ranking::int as "rank",
+        ranked.peers::int as "peers"
+      from ranked
+      where ranked.player_id = ${playerId}
+    `),
+    db.execute<PlayerSeasonRankRow>(sql`
+      with aggregated as (
+        select
+          gcs.player_id,
+          gcs.season_id,
+          s.competition_id,
+          s.label as season_label,
+          c.external_id as competition_external_id,
+          sum(gcs.matches) as matches,
+          sum(coalesce(gcs.shots_against, 0)) as shots_against,
+          sum(coalesce(gcs.goals_against, 0)) as goals_against
+        from goalie_competition_stat gcs
+        inner join season s on s.id = gcs.season_id
+        inner join competition c on c.id = s.competition_id
+        where (gcs.season_id, s.competition_id) in (${filter})
+        group by
+          gcs.player_id,
+          gcs.season_id,
+          s.competition_id,
+          s.label,
+          c.external_id
+        having
+          sum(gcs.matches) >= 3
+          and sum(coalesce(gcs.shots_against, 0)) > 0
+      ),
+      ranked as (
+        select
+          aggregated.player_id,
+          aggregated.season_label,
+          aggregated.competition_external_id,
+          rank() over (
+            partition by aggregated.season_id, aggregated.competition_id
+            order by
+              (aggregated.shots_against - aggregated.goals_against)::numeric
+                / aggregated.shots_against desc,
+              aggregated.matches desc
+          ) as ranking,
+          count(*) over (
+            partition by aggregated.season_id, aggregated.competition_id
+          ) as peers
+        from aggregated
+      )
+      select
+        ranked.season_label as "seasonLabel",
+        ranked.competition_external_id as "competitionExternalId",
+        ranked.ranking::int as "rank",
+        ranked.peers::int as "peers"
+      from ranked
+      where ranked.player_id = ${playerId}
+    `),
+  ])
+  return [
+    ...skaterResult.rows.map((row) => ({
+      ...row,
+      role: "skater" as const,
+    })),
+    ...goalieResult.rows.map((row) => ({
+      ...row,
+      role: "goalie" as const,
+    })),
+  ]
+}
+
 export async function getPlayer(externalId: string) {
   const db = getDb()
   const [person] = await db
@@ -519,6 +670,8 @@ export async function getPlayer(externalId: string) {
       countryName: country.name,
       categoryName: competition.categoryName,
       seasonLabel: season.label,
+      seasonId: season.id,
+      competitionId: competition.id,
       clubName: club.name,
       teamExternalId: teamSeason.externalId,
       teamName: teamSeason.name,
@@ -560,13 +713,17 @@ export async function getPlayer(externalId: string) {
     .where(eq(player.id, person.id))
     .orderBy(desc(season.label), asc(competition.name))
 
-  const [personWithPosition] = await fillIbisPositions(person.source, [
-    { playerExternalId: person.externalId, position: person.position },
+  const [ranks, [personWithPosition]] = await Promise.all([
+    getPlayerSeasonRanks(person.id, rows),
+    fillIbisPositions(person.source, [
+      { playerExternalId: person.externalId, position: person.position },
+    ]),
   ])
 
   return {
     person: { ...person, position: personWithPosition?.position ?? null },
     rows,
+    ranks,
   }
 }
 
