@@ -31,7 +31,12 @@ function TeamLink({
 
 function Row({ match }: { match: LiveMatchSummary }) {
   const live = match.status === "live"
+  const finished = match.status === "finished"
   const matchHref = `/live/${match.source}/${match.id}`
+  const center =
+    live || finished
+      ? score(match)
+      : match.timeLabel || match.startsAt.slice(11, 16)
   return (
     <div className="border-b border-border/60 py-3 transition-colors last:border-0 hover:bg-muted/40">
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -48,23 +53,19 @@ function Row({ match }: { match: LiveMatchSummary }) {
             <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
             Live
           </Badge>
-        ) : match.status === "finished" ? (
+        ) : finished ? (
           <Badge variant="outline" className="shrink-0 text-muted-foreground">
             Slut
           </Badge>
-        ) : (
-          <Badge
-            variant="outline"
-            className="shrink-0 text-muted-foreground tabular-nums"
-          >
-            {match.timeLabel || match.startsAt.slice(11, 16)}
-          </Badge>
-        )}
+        ) : null}
       </div>
       <div className="mt-1 grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm font-medium">
         <TeamLink team={match.home} className="text-right" />
-        <a href={matchHref} className="font-semibold tabular-nums">
-          {score(match)}
+        <a
+          href={matchHref}
+          className="min-w-12 text-center font-semibold tabular-nums"
+        >
+          {center}
         </a>
         <TeamLink team={match.away} />
       </div>
