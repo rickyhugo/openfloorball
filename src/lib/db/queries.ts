@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { getDb } from "./client"
 import { fillIbisPositions, getIbisPlayerProfile } from "../player-positions"
+import { ageFromBirthDate } from "../age"
 import {
   club,
   competition,
@@ -655,6 +656,7 @@ export async function getPlayer(externalId: string) {
       name: player.name,
       imageUrl: player.imageUrl,
       position: player.position,
+      birthDate: player.birthDate,
     })
     .from(player)
     .where(eq(player.externalId, externalId))
@@ -713,15 +715,19 @@ export async function getPlayer(externalId: string) {
     .where(eq(player.id, person.id))
     .orderBy(desc(season.label), asc(competition.name))
 
+  const { birthDate, ...personFields } = person
   const [ranks, profile] = await Promise.all([
     getPlayerSeasonRanks(person.id, rows),
     person.source === "ibis"
       ? getIbisPlayerProfile(person.externalId, person.position)
-      : Promise.resolve({ position: person.position, age: null }),
+      : Promise.resolve({
+          position: person.position,
+          age: ageFromBirthDate(birthDate),
+        }),
   ])
 
   return {
-    person: { ...person, position: profile.position, age: profile.age },
+    person: { ...personFields, position: profile.position, age: profile.age },
     rows,
     ranks,
   }

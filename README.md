@@ -59,6 +59,12 @@ Player totals for the Finnish and Swiss top leagues come from the public scorebo
 mise run ingest:players
 ```
 
+Exact birth dates for Finland, Latvia and Slovakia come from public federation pages. Sweden uses the iBIS player feed at request time. Czechia, Switzerland and Germany do not expose exact public birth dates, so those profiles omit age.
+
+```sh
+mise run ingest:birthdates
+```
+
 External league loaders share `ingest/external/load.ts`. They upsert country, competition, season, clubs, season teams, standings and games, then refresh the search index.
 
 ## Live

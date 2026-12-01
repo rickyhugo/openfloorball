@@ -1,4 +1,5 @@
 import {
+  date,
   index,
   integer,
   jsonb,
@@ -218,6 +219,7 @@ export const player = pgTable(
     name: text("name").notNull(),
     imageUrl: text("image_url"),
     position: text("position"),
+    birthDate: date("birth_date"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

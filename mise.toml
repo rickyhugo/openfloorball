@@ -56,6 +56,9 @@ run = "doppler run -- tsx ingest/switzerland.ts"
 [tasks."ingest:players"]
 run = "doppler run -- tsx ingest/player-stats.ts"
 
+[tasks."ingest:birthdates"]
+run = "doppler run -- tsx ingest/birthdates.ts"
+
 [tasks."ingest:positions"]
 run = "doppler run -- tsx ingest/positions.ts"
 

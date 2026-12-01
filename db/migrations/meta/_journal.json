@@ -43,6 +43,13 @@
       "when": 1795861424818,
       "tag": "0005_slow_puma",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796145649811,
+      "tag": "0006_daffy_marvex",
+      "breakpoints": true
     }
   ]
 }
