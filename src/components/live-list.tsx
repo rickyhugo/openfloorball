@@ -60,10 +60,10 @@ function Row({ match }: { match: LiveMatchSummary }) {
         ) : null}
       </div>
       <div className="mt-1 grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm font-medium">
-        <TeamLink team={match.home} className="text-right" />
+        <TeamLink team={match.home} />
         <a
           href={matchHref}
-          className="min-w-12 text-center font-semibold tabular-nums"
+          className="w-12 text-center font-semibold tabular-nums"
         >
           {center}
         </a>
