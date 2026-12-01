@@ -754,15 +754,16 @@ export function PlayerProfile({
   return (
     <div>
       <header className="flex flex-col gap-5 border-b pb-7 sm:flex-row sm:items-center">
-        <Avatar className="size-20 sm:size-24">
+        <Avatar className="aspect-[3/4] h-auto w-20 rounded-none after:rounded-none sm:w-24">
           {person.imageUrl ? (
             <AvatarImage
               src={person.imageUrl}
               alt=""
               referrerPolicy="no-referrer"
+              className="aspect-[3/4] rounded-none"
             />
           ) : null}
-          <AvatarFallback className="font-heading text-2xl">
+          <AvatarFallback className="rounded-none font-heading text-2xl">
             {initials}
           </AvatarFallback>
         </Avatar>
