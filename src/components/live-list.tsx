@@ -67,7 +67,7 @@ function Row({ match }: { match: LiveMatchSummary }) {
         </p>
         <a
           href={matchHref}
-          className="w-12 shrink-0 text-right font-semibold tabular-nums"
+          className="w-16 shrink-0 pr-4 text-right font-semibold tabular-nums"
         >
           {center}
         </a>
